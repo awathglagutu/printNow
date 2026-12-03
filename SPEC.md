@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     page_range TEXT DEFAULT 'all',
     color_mode TEXT DEFAULT 'color',
     paper_size TEXT DEFAULT 'A4',
+    printer_name TEXT DEFAULT 'default',
     status TEXT DEFAULT 'queued',
     error_message TEXT,
     created_at TEXT,
@@ -25,6 +26,9 @@ CREATE TABLE IF NOT EXISTS jobs (
 UTC ISO 8601 text. `stored_path` identifies the original input; the normalized
 PDF is at `normalized_pdf_path`. These names and values are the shared contract
 for later API and UI phases.
+
+Existing `jobs.db` files are upgraded on initialization by adding
+`printer_name TEXT DEFAULT 'default'` when the column is absent.
 
 ## Phase 2 API Contract
 
@@ -67,22 +71,34 @@ Requires `X-Print-Pin` and `multipart/form-data` with these fields:
 | `page_range` | string | `all` | `all` or a SumatraPDF page range |
 | `color_mode` | string | `color` | `color`, `monochrome` |
 | `paper_size` | string | `A4` | `A4`, `Letter` |
+| `printer_name` | string | `default` | `default` or an installed Windows printer name |
 
 Returns `201` and the full job object, for example:
 
 ```json
-{"id":1,"original_filename":"sample.jpg","stored_path":"staging/abc.pdf","normalized_pdf_path":"staging/abc.pdf","page_count":1,"copies":1,"page_range":"all","color_mode":"color","paper_size":"A4","status":"queued","error_message":null,"created_at":"2026-01-01T00:00:00+00:00","updated_at":"2026-01-01T00:00:00+00:00","file_available":true}
+{"id":1,"original_filename":"sample.jpg","stored_path":"staging/abc.pdf","normalized_pdf_path":"staging/abc.pdf","page_count":1,"copies":1,"page_range":"all","color_mode":"color","paper_size":"A4","printer_name":"default","status":"queued","error_message":null,"created_at":"2026-01-01T00:00:00+00:00","updated_at":"2026-01-01T00:00:00+00:00","file_available":true}
 ```
 
 Unsupported/corrupt/empty uploads and invalid option values return `400`;
 uploads larger than the configured limit return `413`.
+
+### `GET /api/printers`
+
+Requires `X-Print-Pin`. Returns `200` with the installed Windows printer names:
+
+```json
+{"printers":["Office Printer","Label Printer"]}
+```
+
+The `default` selection uses the system default printer. A named printer must
+match an installed printer (case-insensitively); unknown names return `400`.
 
 ### `GET /api/jobs?limit=20`
 
 Requires `X-Print-Pin`. `limit` is optional and defaults to 20. Returns `200`:
 
 ```json
-{"jobs":[{"id":1,"original_filename":"sample.jpg","stored_path":"staging/abc.pdf","normalized_pdf_path":"staging/abc.pdf","page_count":1,"copies":1,"page_range":"all","color_mode":"color","paper_size":"A4","status":"done","error_message":null,"created_at":"2026-01-01T00:00:00+00:00","updated_at":"2026-01-01T00:00:02+00:00","file_available":true}]}
+{"jobs":[{"id":1,"original_filename":"sample.jpg","stored_path":"staging/abc.pdf","normalized_pdf_path":"staging/abc.pdf","page_count":1,"copies":1,"page_range":"all","color_mode":"color","paper_size":"A4","printer_name":"default","status":"done","error_message":null,"created_at":"2026-01-01T00:00:00+00:00","updated_at":"2026-01-01T00:00:02+00:00","file_available":true}]}
 ```
 
 ### `GET /api/jobs/{job_id}`

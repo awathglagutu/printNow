@@ -30,7 +30,9 @@ def build_print_settings(job: dict) -> str:
 
 
 def build_command(job: dict) -> list[str]:
-    return [config.SUMATRA_PATH, "-print-to-default", "-silent", "-exit-when-done",
+    printer_name = (job.get("printer_name") or "default").strip()
+    target_args = ["-print-to-default"] if printer_name.lower() == "default" else ["-print-to", printer_name]
+    return [config.SUMATRA_PATH, *target_args, "-silent", "-exit-when-done",
             "-print-settings", build_print_settings(job), job["normalized_pdf_path"]]
 
 
