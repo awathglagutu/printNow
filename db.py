@@ -35,21 +35,26 @@ def init_db() -> None:
             created_at TEXT,
             updated_at TEXT
         )""")
+        # Upgrade databases created before printer selection was introduced.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
+        if "printer_name" not in columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN printer_name TEXT DEFAULT 'default'")
 
 
 def enqueue_job(original_filename: str, stored_path: str, normalized_pdf_path: str,
                 page_count: int, copies: int = 1, page_range: str = "all",
-                color_mode: str = "color", paper_size: str = "A4") -> int:
+                color_mode: str = "color", paper_size: str = "A4",
+                printer_name: str = "default") -> int:
     if copies < 1:
         raise ValueError("copies must be at least 1")
     now = _now()
     with _connect() as conn:
         cursor = conn.execute("""INSERT INTO jobs
             (original_filename, stored_path, normalized_pdf_path, page_count,
-             copies, page_range, color_mode, paper_size, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)""",
+             copies, page_range, color_mode, paper_size, printer_name, status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)""",
             (original_filename, stored_path, normalized_pdf_path, page_count,
-             copies, page_range, color_mode, paper_size, now, now))
+             copies, page_range, color_mode, paper_size, printer_name, now, now))
         return int(cursor.lastrowid)
 
 

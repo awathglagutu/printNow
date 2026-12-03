@@ -42,6 +42,10 @@
       <section class="card section-card" aria-labelledby="new-job-title">
         <div class="section-heading"><div><p class="eyebrow">START A PRINT</p><h2 id="new-job-title">New print job</h2></div><span class="heading-icon" aria-hidden="true">＋</span></div>
         <form id="upload-form">
+          <label class="text-field" for="printer-select">Printer</label>
+          <select id="printer-select" class="printer-select" aria-label="Printer">
+            <option value="default">System default printer</option>
+          </select>
           <label class="dropzone" id="dropzone" for="file-input">
             <span class="upload-icon" aria-hidden="true">↑</span>
             <strong id="file-prompt">Choose a file or drop it here</strong>

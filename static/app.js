@@ -8,6 +8,7 @@
   const pinError = $('#pin-error');
   const pinForm = $('#pin-form');
   const fileInput = $('#file-input');
+  const printerSelect = $('#printer-select');
   const filePrompt = $('#file-prompt');
   const fileDetails = $('#file-details');
   const jobList = $('#job-list');
@@ -46,6 +47,7 @@
     lockView.hidden = true;
     dashboard.hidden = false;
     pinError.hidden = true;
+    loadPrinters();
     refreshJobs();
     schedulePoll(0);
   }
@@ -105,6 +107,23 @@
   });
 
   $('#lock-button').addEventListener('click', () => showLock());
+
+  async function loadPrinters() {
+    try {
+      const response = await api('/api/printers');
+      const previous = localStorage.getItem('printer_name') || 'default';
+      const options = [new Option('System default printer', 'default')];
+      for (const name of response.printers || []) options.push(new Option(name, name));
+      printerSelect.replaceChildren(...options);
+      printerSelect.value = [...printerSelect.options].some((option) => option.value === previous) ? previous : 'default';
+      localStorage.setItem('printer_name', printerSelect.value);
+    } catch (error) {
+      if (error.status === 401) showLock('Your PIN expired. Please unlock again.');
+      else showToast(`Could not load printers: ${error.message}`, true);
+    }
+  }
+
+  printerSelect.addEventListener('change', () => localStorage.setItem('printer_name', printerSelect.value));
 
   async function checkHealth() {
     const label = $('#server-label');
@@ -169,6 +188,7 @@
     form.append('page_range', $('#page-range').value.trim() || 'all');
     form.append('color_mode', colorMode);
     form.append('paper_size', paperSize);
+    form.append('printer_name', printerSelect.value || 'default');
     const button = $('#send-button');
     button.disabled = true;
     button.querySelector('.button-spinner').hidden = false;
@@ -206,7 +226,7 @@
     top.append(name, badge);
     const meta = document.createElement('p');
     meta.className = 'job-meta';
-    meta.textContent = `${job.page_count ?? 0} pg × ${job.copies ?? 1} • ${job.color_mode || 'color'} • ${job.paper_size || 'A4'} • pages: ${job.page_range || 'all'}`;
+    meta.textContent = `${job.page_count ?? 0} pg × ${job.copies ?? 1} • ${job.color_mode || 'color'} • ${job.paper_size || 'A4'} • printer: ${job.printer_name || 'default'} • pages: ${job.page_range || 'all'}`;
     card.append(top, meta);
     if (job.file_available === false) {
       const purged = document.createElement('p');

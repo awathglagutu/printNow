@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from collections import deque
 import os
 import secrets
+import subprocess
 import tempfile
 import threading
 import time
@@ -76,6 +77,14 @@ def verify_pin(request: Request, x_print_pin: str | None = Header(default=None))
 PinAuth = Annotated[None, Depends(verify_pin)]
 
 
+def _installed_printers() -> list[str]:
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "Get-Printer | Select-Object -ExpandProperty Name"],
+        capture_output=True, text=True, check=True, timeout=15,
+    )
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
 def _add_file_availability(job: dict) -> dict:
     result = dict(job)
     path = result.get("normalized_pdf_path")
@@ -93,6 +102,14 @@ def auth_verify() -> dict:
     return {"authenticated": True}
 
 
+@app.get("/api/printers", dependencies=[Depends(verify_pin)])
+def get_printers() -> dict:
+    try:
+        return {"printers": _installed_printers()}
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(status_code=500, detail=f"Could not list installed printers: {exc}") from exc
+
+
 @app.post("/api/jobs", status_code=status.HTTP_201_CREATED)
 async def create_job(
     _: PinAuth,
@@ -101,6 +118,7 @@ async def create_job(
     page_range: Annotated[str, Form()] = "all",
     color_mode: Annotated[str, Form()] = "color",
     paper_size: Annotated[str, Form()] = "A4",
+    printer_name: Annotated[str, Form()] = "default",
 ) -> dict:
     if not 1 <= copies <= 50:
         raise HTTPException(status_code=400, detail="copies must be between 1 and 50")
@@ -108,6 +126,16 @@ async def create_job(
         raise HTTPException(status_code=400, detail="color_mode must be 'color' or 'monochrome'")
     if paper_size not in {"A4", "Letter"}:
         raise HTTPException(status_code=400, detail="paper_size must be 'A4' or 'Letter'")
+    printer_name = printer_name.strip() or "default"
+    if printer_name.lower() != "default":
+        try:
+            printers = _installed_printers()
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise HTTPException(status_code=500, detail=f"Could not validate printer: {exc}") from exc
+        canonical_names = {name.casefold(): name for name in printers}
+        if printer_name.casefold() not in canonical_names:
+            raise HTTPException(status_code=400, detail="printer_name must match an installed printer")
+        printer_name = canonical_names[printer_name.casefold()]
 
     config.ensure_runtime_dirs()
     temp_path: Path | None = None
@@ -135,7 +163,7 @@ async def create_job(
         # The source upload is intentionally transient, so both stored paths
         # reference the retained canonical PDF after conversion.
         job_id = db.enqueue_job(original_filename, str(normalized_path), str(normalized_path),
-                                page_count, copies, page_range, color_mode, paper_size)
+                                page_count, copies, page_range, color_mode, paper_size, printer_name)
         job = db.get_job(job_id)
         return _add_file_availability(job) if job is not None else {}
     except HTTPException:
