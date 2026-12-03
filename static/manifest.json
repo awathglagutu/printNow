@@ -1,0 +1,8 @@
+{
+  "name": "PrintNow Local Printer",
+  "short_name": "PrintNow",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#f3f6f8",
+  "background_color": "#f3f6f8"
+}

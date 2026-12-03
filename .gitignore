@@ -1,0 +1,6 @@
+.env
+jobs.db*
+staging/
+bin/
+__pycache__/
+.venv/
