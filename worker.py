@@ -7,19 +7,26 @@ from pathlib import Path
 
 import config
 import db
+import duplex
 from db import claim_next_job, mark_job_done, mark_job_failed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 
-def build_print_settings(job: dict) -> str:
+def is_duplex(job: dict) -> bool:
+    return job.get("duplex") in ("long", "short")
+
+
+def build_print_settings(job: dict, pass_pdf: bool = False) -> str:
+    """SumatraPDF -print-settings. A two-pass PDF already holds the right pages
+    and collated copies, so range and copies are left out for it."""
     flags = []
     page_range = job.get("page_range", "all")
-    if page_range and page_range.lower() != "all":
+    if not pass_pdf and page_range and page_range.lower() != "all":
         flags.append(page_range)
     copies = int(job.get("copies", 1))
-    if copies != 1:
+    if not pass_pdf and copies != 1:
         flags.append(f"{copies}x")
     flags.append("monochrome" if job.get("color_mode") == "monochrome" else "color")
     flags.append("fit")
@@ -29,30 +36,63 @@ def build_print_settings(job: dict) -> str:
     return ",".join(flags)
 
 
-def build_command(job: dict) -> list[str]:
+def build_command(job: dict, pdf_path: str | None = None) -> list[str]:
     printer_name = (job.get("printer_name") or "default").strip()
     target_args = ["-print-to-default"] if printer_name.lower() == "default" else ["-print-to", printer_name]
     return [config.SUMATRA_PATH, *target_args, "-silent", "-exit-when-done",
-            "-print-settings", build_print_settings(job), job["normalized_pdf_path"]]
+            "-print-settings", build_print_settings(job, pass_pdf=pdf_path is not None),
+            pdf_path or job["normalized_pdf_path"]]
+
+
+def _build_pass_file(job: dict, pass_number: int) -> Path:
+    source = Path(job["normalized_pdf_path"])
+    if not source.is_file():
+        raise FileNotFoundError("The staged PDF is no longer available")
+    settings = db.get_settings()
+    target = source.with_name(f"{source.stem}.pass{pass_number}.tmp.pdf")
+    duplex.build_pass_pdf(
+        str(source), str(target), pass_number=pass_number,
+        page_range=job.get("page_range") or "all", copies=int(job.get("copies") or 1),
+        duplex=job.get("duplex") or "long",
+        reverse_backs=settings["reverse_backs"] == "true",
+        rotate_backs=settings["rotate_backs"] == "true",
+    )
+    return target
 
 
 def process_job(job: dict) -> None:
-    """Print a claimed job and persist its terminal status; never leak errors to loop."""
+    """Print one claimed pass and persist the next status; never leak errors to loop.
+
+    Single-sided: printing -> done. Double-sided: pass 1 (fronts) ends in
+    awaiting_flip; pass 2 (backs, status printing_back) ends in done.
+    """
     job_id = int(job["id"])
-    command = build_command(job)
-    logger.info("SumatraPDF command: %s", subprocess.list2cmdline(command))
+    two_pass = is_duplex(job)
+    pass_number = 2 if job.get("status") == db.STATUS_PRINTING_BACK else 1
+    pass_file: Path | None = None
     try:
+        if two_pass:
+            pass_file = _build_pass_file(job, pass_number)
+        command = build_command(job, str(pass_file) if pass_file else None)
+        logger.info("Job %s pass %s: %s", job_id, pass_number, subprocess.list2cmdline(command))
         if config.DRY_RUN:
             time.sleep(2)
         else:
             binary = Path(config.SUMATRA_PATH)
             if not binary.is_file():
                 raise FileNotFoundError(f"SumatraPDF executable not found: {binary}")
-            subprocess.run(command, check=True, timeout=120)
-        mark_job_done(job_id)
+            subprocess.run(command, check=True, timeout=300)
+        if two_pass and pass_number == 1:
+            db.mark_awaiting_flip(job_id)
+        else:
+            mark_job_done(job_id)
     except Exception as exc:
         logger.exception("Print job %s failed", job_id)
-        mark_job_failed(job_id, str(exc))
+        prefix = "Side 2 (backs): " if two_pass and pass_number == 2 else ""
+        mark_job_failed(job_id, f"{prefix}{exc}")
+    finally:
+        if pass_file is not None:
+            pass_file.unlink(missing_ok=True)
 
 
 def process_one_job() -> bool:

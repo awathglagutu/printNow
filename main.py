@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 import config
 import db
+import duplex
 from converter import ALLOWED_EXTENSIONS, prepare_document
 from worker import purge_staged_pdf, run_worker_loop
 
@@ -26,11 +27,11 @@ from worker import purge_staged_pdf, run_worker_loop
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.ensure_runtime_dirs()
-    Path("static").mkdir(parents=True, exist_ok=True)
     db.init_db()
     stop_event = None
     worker_thread = None
     if config.RUN_EMBEDDED_WORKER:
+        db.recover_interrupted_jobs()
         stop_event = threading.Event()
         worker_thread = threading.Thread(
             target=run_worker_loop, args=(stop_event,), name="print-worker", daemon=True
@@ -129,6 +130,8 @@ _PAGE_RANGE_RE = re.compile(r"^\d+(-\d+)?(,\d+(-\d+)?)*$")
 _COLOR_ALIASES = {"color": "color", "colour": "color", "monochrome": "monochrome",
                   "grayscale": "monochrome", "greyscale": "monochrome", "bw": "monochrome"}
 _PAPER_ALIASES = {"a4": "A4", "letter": "Letter"}
+_DUPLEX_ALIASES = {"simplex": "simplex", "single": "simplex", "one": "simplex",
+                   "long": "long", "double": "long", "duplex": "long", "short": "short"}
 
 
 def _clean_text(value: str) -> str:
@@ -147,6 +150,13 @@ def _validate_options(copies: int, color_mode: str, paper_size: str, page_range:
     if paper is None:
         raise HTTPException(status_code=400, detail="paper_size must be 'A4' or 'Letter'")
     return color, paper, _normalize_page_range(page_range)
+
+
+def _normalize_duplex(value: str) -> str:
+    mode = _DUPLEX_ALIASES.get((value or "simplex").strip().lower())
+    if mode is None:
+        raise HTTPException(status_code=400, detail="duplex must be 'simplex', 'long' or 'short'")
+    return mode
 
 
 def _normalize_page_range(raw: str) -> str:
@@ -196,11 +206,23 @@ def _resolve_printer(printer_name: Optional[str]) -> str:
     return canonical[name.casefold()]
 
 
+def _sheets(job: dict) -> int:
+    return duplex.sheet_count(int(job.get("page_count") or 0), job.get("page_range") or "all",
+                              int(job.get("copies") or 1), job.get("duplex") or "simplex")
+
+
 def _add_file_availability(job: dict) -> dict:
+    """Owner view of a job: every column plus file_available, sheets and adjustments."""
     result = dict(job)
     path = result.get("normalized_pdf_path")
     result["file_available"] = bool(path and os.path.exists(path))
+    result["sheets"] = _sheets(result)
+    result["adjustments"] = db.adjustments(result)
     return result
+
+
+def _public_view(job: dict) -> dict:
+    return {**job, "sheets": _sheets(job)}
 
 
 async def _stage_upload(file: UploadFile, paper_size: str) -> tuple[Path, int, str]:
@@ -260,6 +282,7 @@ async def create_request(
     page_range: Annotated[str, Form()] = "all",
     color_mode: Annotated[str, Form()] = "color",
     paper_size: Annotated[str, Form()] = "A4",
+    duplex: Annotated[str, Form()] = "simplex",
 ) -> dict:
     ip = client_ip(request)
     wait = _request_limiter.retry_after(ip)
@@ -274,6 +297,9 @@ async def create_request(
     if len(note) > 200:
         raise HTTPException(status_code=400, detail="customer_note must be at most 200 characters")
     color, paper, page_range = _validate_options(copies, color_mode, paper_size, page_range)
+    sides = _normalize_duplex(duplex)
+    if sides != "simplex" and db.get_settings()["duplex_enabled"] != "true":
+        raise HTTPException(status_code=400, detail="Double-sided printing is not available right now")
     if db.count_pending() >= config.MAX_PENDING_JOBS:
         raise HTTPException(status_code=503, detail="The print shop is busy. Please try again later.")
 
@@ -282,23 +308,12 @@ async def create_request(
         _check_range_within(page_range, page_count)
         created = db.enqueue_job(original_filename, str(normalized_path), str(normalized_path),
                                  page_count, copies, page_range, color, paper, "default",
-                                 customer_name=name, customer_note=note, status=db.STATUS_PENDING)
+                                 customer_name=name, customer_note=note, status=db.STATUS_PENDING,
+                                 duplex=sides)
     except BaseException:
         normalized_path.unlink(missing_ok=True)
         raise
-    public = db.get_job_by_tracking_code(created["tracking_code"]) or {}
-    return {
-        "tracking_code": created["tracking_code"],
-        "status": db.STATUS_PENDING,
-        "customer_name": name,
-        "original_filename": original_filename,
-        "page_count": page_count,
-        "copies": copies,
-        "color_mode": color,
-        "paper_size": paper,
-        "page_range": page_range,
-        "created_at": public.get("created_at"),
-    }
+    return _public_view(db.get_job_by_tracking_code(created["tracking_code"]) or {})
 
 
 @app.get("/api/requests/{tracking_code}")
@@ -311,7 +326,7 @@ def get_request(tracking_code: str, request: Request) -> dict:
     job = db.get_job_by_tracking_code(tracking_code)
     if job is None:
         raise HTTPException(status_code=404, detail="No request found for that tracking code")
-    return job
+    return _public_view(job)
 
 
 @app.delete("/api/requests/{tracking_code}")
@@ -329,7 +344,13 @@ def cancel_request(tracking_code: str, request: Request) -> dict:
     if rejected is None:
         raise HTTPException(status_code=409, detail="Only requests awaiting approval can be cancelled")
     purge_staged_pdf(rejected)
-    return db.get_job_by_tracking_code(tracking_code) or {}
+    return _public_view(db.get_job_by_tracking_code(tracking_code) or {})
+
+
+@app.get("/api/settings/public")
+def public_settings() -> dict:
+    """What the customer page needs to know (no calibration details)."""
+    return {"duplex_enabled": db.get_settings()["duplex_enabled"] == "true"}
 
 
 # --------------------------------------------------------------------------- #
@@ -341,6 +362,41 @@ class ApproveBody(BaseModel):
 
 class RejectBody(BaseModel):
     reason: str = Field(default="", max_length=200)
+
+
+class EditBody(BaseModel):
+    """Owner changes to a pending request; omitted fields stay as they are."""
+    copies: Optional[int] = None
+    page_range: Optional[str] = Field(default=None, max_length=100)
+    color_mode: Optional[str] = None
+    paper_size: Optional[str] = None
+    duplex: Optional[str] = None
+    printer_name: Optional[str] = Field(default=None, max_length=200)
+    owner_message: Optional[str] = Field(default=None, max_length=200)
+
+
+class SettingsBody(BaseModel):
+    duplex_enabled: Optional[bool] = None
+    reverse_backs: Optional[bool] = None
+    rotate_backs: Optional[bool] = None
+    reload_hint: Optional[str] = Field(default=None, max_length=120)
+    mark_calibrated: bool = False
+
+
+class CalibrationBody(BaseModel):
+    printer_name: Optional[str] = Field(default=None, max_length=200)
+    paper_size: str = "A4"
+
+
+def _settings_view() -> dict:
+    s = db.get_settings()
+    return {
+        "duplex_enabled": s["duplex_enabled"] == "true",
+        "reverse_backs": s["reverse_backs"] == "true",
+        "rotate_backs": s["rotate_backs"] == "true",
+        "reload_hint": s["reload_hint"],
+        "calibrated_at": s["calibrated_at"] or None,
+    }
 
 
 @app.post("/api/auth/verify", dependencies=[Depends(verify_pin)])
@@ -365,16 +421,18 @@ async def create_job(
     color_mode: Annotated[str, Form()] = "color",
     paper_size: Annotated[str, Form()] = "A4",
     printer_name: Annotated[str, Form()] = "default",
+    duplex: Annotated[str, Form()] = "simplex",
 ) -> dict:
     """Owner's own direct print: skips approval and goes straight to the queue."""
     color, paper, page_range = _validate_options(copies, color_mode, paper_size, page_range)
+    sides = _normalize_duplex(duplex)
     printer = _resolve_printer(printer_name)
     normalized_path, page_count, original_filename = await _stage_upload(file, paper)
     try:
         _check_range_within(page_range, page_count)
         created = db.enqueue_job(original_filename, str(normalized_path), str(normalized_path),
                                  page_count, copies, page_range, color, paper, printer,
-                                 customer_name="Owner", status=db.STATUS_QUEUED)
+                                 customer_name="Owner", status=db.STATUS_QUEUED, duplex=sides)
     except BaseException:
         normalized_path.unlink(missing_ok=True)
         raise
@@ -389,7 +447,39 @@ def get_jobs(limit: int = Query(default=50, ge=0, le=500)) -> dict:
         "jobs": [_add_file_availability(job) for job in db.list_jobs(limit)],
         "counts": counts,
         "pending_count": counts.get(db.STATUS_PENDING, 0),
+        "settings": _settings_view(),
     }
+
+
+@app.patch("/api/jobs/{job_id}", dependencies=[Depends(verify_pin)])
+def edit_job(job_id: int, body: EditBody) -> dict:
+    """Change a pending request's print settings before approving it.
+
+    The customer's original choices stay in requested_* and show up as
+    `adjustments` on both the owner and the customer side.
+    """
+    job = _get_job_or_404(job_id)
+    if job["status"] != db.STATUS_PENDING:
+        raise HTTPException(status_code=409, detail="Only requests awaiting approval can be edited")
+    color, paper, page_range = _validate_options(
+        body.copies if body.copies is not None else int(job["copies"] or 1),
+        body.color_mode if body.color_mode is not None else job["color_mode"],
+        body.paper_size if body.paper_size is not None else job["paper_size"],
+        body.page_range if body.page_range is not None else job["page_range"],
+    )
+    _check_range_within(page_range, int(job["page_count"] or 0))
+    changes = {
+        "copies": body.copies if body.copies is not None else int(job["copies"] or 1),
+        "color_mode": color, "paper_size": paper, "page_range": page_range,
+        "duplex": _normalize_duplex(body.duplex if body.duplex is not None else (job.get("duplex") or "simplex")),
+    }
+    if body.printer_name is not None:
+        changes["printer_name"] = _resolve_printer(body.printer_name)
+    message = _clean_text(body.owner_message) if body.owner_message is not None else None
+    updated = db.update_job_settings(job_id, changes, message)
+    if updated is None:
+        raise HTTPException(status_code=409, detail="This request was already handled")
+    return _add_file_availability(updated)
 
 
 @app.get("/api/jobs/{job_id}", dependencies=[Depends(verify_pin)])
@@ -441,7 +531,7 @@ def reject_job(job_id: int, body: Annotated[Optional[RejectBody], Body()] = None
 @app.post("/api/jobs/{job_id}/retry", dependencies=[Depends(verify_pin)])
 def retry_job(job_id: int) -> dict:
     job = _get_job_or_404(job_id)
-    if job["status"] in (db.STATUS_PRINTING, db.STATUS_PENDING, db.STATUS_REJECTED):
+    if job["status"] not in (db.STATUS_DONE, db.STATUS_FAILED, db.STATUS_QUEUED):
         raise HTTPException(status_code=409, detail=f"A {job['status']} job cannot be retried")
     normalized_path = job.get("normalized_pdf_path")
     if not normalized_path or not Path(normalized_path).is_file():
@@ -452,10 +542,86 @@ def retry_job(job_id: int) -> dict:
     return _add_file_availability(updated)
 
 
+@app.post("/api/jobs/{job_id}/flip/ready", dependencies=[Depends(verify_pin)])
+def flip_ready(job_id: int) -> dict:
+    """The owner has reloaded the printed stack: print side 2 now."""
+    job = _get_job_or_404(job_id)
+    if job["status"] != db.STATUS_AWAITING_FLIP:
+        raise HTTPException(status_code=409, detail="This job is not waiting for a flip")
+    updated = db.backs_ready(job_id)
+    if updated is None:
+        raise HTTPException(status_code=409, detail="This job is not waiting for a flip")
+    return _add_file_availability(updated)
+
+
+@app.post("/api/jobs/{job_id}/flip/cancel", dependencies=[Depends(verify_pin)])
+def flip_cancel(job_id: int) -> dict:
+    """Skip side 2; the job finishes with a note and the queue continues."""
+    job = _get_job_or_404(job_id)
+    if job["status"] != db.STATUS_AWAITING_FLIP:
+        raise HTTPException(status_code=409, detail="This job is not waiting for a flip")
+    updated = db.cancel_backs(job_id)
+    if updated is None:
+        raise HTTPException(status_code=409, detail="This job is not waiting for a flip")
+    return _add_file_availability(updated)
+
+
+@app.post("/api/jobs/{job_id}/reprint-backs", dependencies=[Depends(verify_pin)])
+def reprint_backs(job_id: int) -> dict:
+    """Redo side 2 only (e.g. after a paper jam). Goes back to the flip prompt first."""
+    job = _get_job_or_404(job_id)
+    if (job.get("duplex") or "simplex") == "simplex":
+        raise HTTPException(status_code=409, detail="Only double-sided jobs have backs")
+    if job["status"] not in (db.STATUS_DONE, db.STATUS_FAILED):
+        raise HTTPException(status_code=409, detail="Backs can be reprinted once the job is done or failed")
+    path = job.get("normalized_pdf_path")
+    if not path or not Path(path).is_file():
+        raise HTTPException(status_code=409, detail="Normalized PDF is no longer available")
+    updated = db.reprint_backs(job_id)
+    if updated is None:
+        raise HTTPException(status_code=409, detail="Another job is waiting for a flip; finish it first")
+    return _add_file_availability(updated)
+
+
+@app.get("/api/settings", dependencies=[Depends(verify_pin)])
+def get_settings() -> dict:
+    return _settings_view()
+
+
+@app.put("/api/settings", dependencies=[Depends(verify_pin)])
+def put_settings(body: SettingsBody) -> dict:
+    values: dict[str, str] = {}
+    for key in ("duplex_enabled", "reverse_backs", "rotate_backs"):
+        value = getattr(body, key)
+        if value is not None:
+            values[key] = "true" if value else "false"
+    if body.reload_hint is not None:
+        values["reload_hint"] = _clean_text(body.reload_hint)
+    if body.mark_calibrated:
+        values["calibrated_at"] = db._now()
+    db.set_settings(values)
+    return _settings_view()
+
+
+@app.post("/api/calibration", status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_pin)])
+def start_calibration(body: Annotated[Optional[CalibrationBody], Body()] = None) -> dict:
+    """Queue a 4-page double-sided test so the owner can check page order and rotation."""
+    body = body or CalibrationBody()
+    paper = _PAPER_ALIASES.get(body.paper_size.strip().lower(), "A4")
+    printer = _resolve_printer(body.printer_name)
+    config.ensure_runtime_dirs()
+    target = Path(config.STAGING_DIR) / f"calibration-{secrets.token_hex(8)}.pdf"
+    pages = duplex.make_calibration_pdf(str(target), paper)
+    created = db.enqueue_job("Double-sided calibration test.pdf", str(target), str(target), pages,
+                             1, "all", "monochrome", paper, printer, customer_name="Calibration test",
+                             status=db.STATUS_QUEUED, duplex="long")
+    return _add_file_availability(db.get_job(created["id"]) or {})
+
+
 @app.delete("/api/jobs/{job_id}")
 def remove_job(job_id: int, _: PinAuth) -> dict:
     job = _get_job_or_404(job_id)
-    if job["status"] == db.STATUS_PRINTING:
+    if job["status"] in (db.STATUS_PRINTING, db.STATUS_PRINTING_BACK):
         raise HTTPException(status_code=409, detail="A printing job cannot be deleted")
     deleted = db.delete_job(job_id)
     if deleted is None:
@@ -475,14 +641,13 @@ def remove_job(job_id: int, _: PinAuth) -> dict:
 @app.get("/admin", include_in_schema=False)
 @app.get("/admin/", include_in_schema=False)
 def admin_page() -> FileResponse:
-    return FileResponse("static/admin.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(Path(config.STATIC_DIR) / "admin.html", headers={"Cache-Control": "no-cache"})
 
 
-Path("static").mkdir(parents=True, exist_ok=True)
-app.mount("/", StaticFiles(directory="static", html=True), name="static")
+app.mount("/", StaticFiles(directory=config.STATIC_DIR, html=True), name="static")
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host=config.API_HOST, port=config.API_PORT, reload=False)
+    uvicorn.run(app, host=config.API_HOST, port=config.API_PORT, reload=False)

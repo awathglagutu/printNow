@@ -49,7 +49,8 @@ class Tones {
   Color status(JobStatus status) => switch (status) {
         JobStatus.pendingApproval => amber,
         JobStatus.queued => amber,
-        JobStatus.printing => blue,
+        JobStatus.printing || JobStatus.backsQueued || JobStatus.printingBack => blue,
+        JobStatus.awaitingFlip => amber,
         JobStatus.done => emerald,
         JobStatus.failed || JobStatus.rejected => rose,
         JobStatus.unknown => slate,

@@ -13,6 +13,16 @@ and **Approve & Print** or **Reject** it from anywhere the tunnel reaches.
 | **Queue & History** | Active / Done / Issues filter; progress bar while printing; **Reprint** only while the file still exists, otherwise a "File purged" tag | `GET /api/jobs`, `/retry`, `DELETE` |
 | **Host & Settings** | Change the URL, test the connection, pick which printer approved jobs go to, large-job confirmation threshold, dry-run reminders, biometric unlock, update saved PIN, lock, forget server | `GET /api/health`, `GET /api/printers` |
 
+**Double-sided:** when side 1 of a double-sided job finishes, the phone buzzes
+and a **Side 1 is done** sheet opens with your reload instructions. A banner
+stays on every tab until you tap **Backs ready** (or **Cancel backs**). Finished
+double-sided jobs offer **Backs only** (reprint side 2 after a jam) and **All**.
+Run **Settings → Calibrate printer** once first.
+
+**Edit before approving:** the ⚙ button on a request card (or in the PDF
+preview) opens an edit sheet for copies, color, sides, paper, pages and a
+message to the customer, with **Save** or **Save & Approve**.
+
 The status pill in the top bar shows **green** (online), **amber** (dry run) or
 **red** (offline). Tap it when it's red to paste a new tunnel URL.
 

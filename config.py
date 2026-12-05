@@ -4,7 +4,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+# Resolve every path from this file, so the server works no matter which
+# folder it is started from (VS Code Run button, another terminal, etc.).
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 
 
 def _int_env(name: str, default: int) -> int:
@@ -14,9 +17,10 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-DB_PATH = "jobs.db"
-STAGING_DIR = "staging"
-SUMATRA_PATH = "bin/SumatraPDF.exe"
+DB_PATH = str(BASE_DIR / "jobs.db")
+STAGING_DIR = str(BASE_DIR / "staging")
+STATIC_DIR = str(BASE_DIR / "static")
+SUMATRA_PATH = str(BASE_DIR / "bin" / "SumatraPDF.exe")
 POLL_INTERVAL_SECONDS = 2
 DRY_RUN = os.getenv("DRY_RUN", "true").lower() == "true"
 PRINT_PIN = os.getenv("PRINT_PIN", "123456")

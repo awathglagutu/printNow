@@ -5,6 +5,7 @@ import '../models/print_job.dart';
 import '../screens/pdf_preview_screen.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import 'edit_job_sheet.dart';
 import 'job_actions.dart';
 import 'spec_chips.dart';
 
@@ -65,6 +66,37 @@ class JobHeader extends StatelessWidget {
   }
 }
 
+/// "You changed: Color: Color → B&W" plus the message to the customer.
+class AdjustmentsCallout extends StatelessWidget {
+  const AdjustmentsCallout({super.key, required this.job, this.prefix = 'You changed'});
+  final PrintJob job;
+  final String prefix;
+
+  @override
+  Widget build(BuildContext context) {
+    if (job.adjustments.isEmpty && job.ownerMessage.isEmpty) return const SizedBox.shrink();
+    final tones = Tones.of(context);
+    final style = TextStyle(color: tones.violet, fontSize: 12, fontWeight: FontWeight.w600);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tones.violet.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (job.adjustments.isNotEmpty)
+            Text('$prefix: ${job.adjustments.map((a) => a.label).join(' · ')}', style: style),
+          if (job.ownerMessage.isNotEmpty)
+            Text('Message to customer: “${job.ownerMessage}”', style: style.copyWith(fontStyle: FontStyle.italic)),
+        ],
+      ),
+    );
+  }
+}
+
 class NoteCallout extends StatelessWidget {
   const NoteCallout({super.key, required this.note});
   final String note;
@@ -116,6 +148,10 @@ class TriageCard extends StatelessWidget {
               const SizedBox(height: 12),
               SpecChips(job: job),
               if (job.customerNote.isNotEmpty) ...[const SizedBox(height: 10), NoteCallout(note: job.customerNote)],
+              if (job.adjustments.isNotEmpty || job.ownerMessage.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                AdjustmentsCallout(job: job),
+              ],
               if (!job.fileAvailable) ...[
                 const SizedBox(height: 10),
                 Text('Staged file is missing — this request can only be rejected.',
@@ -128,6 +164,12 @@ class TriageCard extends StatelessWidget {
                     tooltip: 'Preview PDF',
                     onPressed: job.fileAvailable ? () => _openPreview(context) : null,
                     icon: const Icon(Icons.visibility_outlined),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.outlined(
+                    tooltip: 'Edit settings',
+                    onPressed: busy ? null : () => showEditJobSheet(context, job),
+                    icon: const Icon(Icons.tune),
                   ),
                   const SizedBox(width: 4),
                   TextButton(

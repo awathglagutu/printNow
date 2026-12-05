@@ -6,6 +6,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../app_scope.dart';
 import '../models/print_job.dart';
 import '../theme.dart';
+import '../widgets/edit_job_sheet.dart';
 import '../widgets/job_actions.dart';
 import '../widgets/spec_chips.dart';
 
@@ -66,7 +67,15 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ],
         ),
-        actions: [Padding(padding: const EdgeInsets.only(right: 12), child: CodePill(code: job.displayCode))],
+        actions: [
+          if (pending)
+            IconButton(
+              tooltip: 'Edit settings',
+              onPressed: busy ? null : () => showEditJobSheet(context, job),
+              icon: const Icon(Icons.tune),
+            ),
+          Padding(padding: const EdgeInsets.only(right: 12), child: CodePill(code: job.displayCode)),
+        ],
       ),
       body: FutureBuilder<Uint8List>(
         future: _bytes,

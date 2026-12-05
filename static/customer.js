@@ -8,14 +8,22 @@
   const MAX_BYTES = 50 * 1024 * 1024;
   const TERMINAL = new Set(['done', 'failed', 'rejected']);
   const STEP_ORDER = ['pending_approval', 'queued', 'printing', 'done'];
+  // Side-2 states of a double-sided job count as the "printing" step.
+  const SIDE_TWO = new Set(['awaiting_flip', 'backs_queued', 'printing_back']);
   const STATUS_LABEL = {
     pending_approval: 'Waiting for approval', queued: 'Approved & queued', printing: 'Printing',
+    awaiting_flip: 'Printing side 2', backs_queued: 'Printing side 2', printing_back: 'Printing side 2',
     done: 'Ready', failed: 'Print issue', rejected: 'Rejected',
   };
+  const FIELD_LABEL = { copies: 'Copies', page_range: 'Pages', color_mode: 'Color', paper_size: 'Paper', duplex: 'Sides' };
+  const VALUE_LABEL = { color: 'Color', monochrome: 'B&W', simplex: 'Single-sided', long: 'Double-sided', short: 'Double-sided (short edge)', all: 'All pages' };
+  const isDouble = (job) => job.duplex === 'long' || job.duplex === 'short';
 
   let selectedFile = null;
   let colorMode = 'color';
   let paperSize = 'A4';
+  let sidesMode = 'simplex';
+  let flipEdge = 'long';
   let rangeMode = 'all';
   let activeCode = null;
   let activeTimer = null;
@@ -39,7 +47,7 @@
   }
   function pick(job) {
     const keys = ['tracking_code', 'customer_name', 'original_filename', 'page_count', 'copies', 'color_mode',
-      'paper_size', 'page_range', 'status', 'rejection_reason', 'created_at'];
+      'paper_size', 'page_range', 'duplex', 'sheets', 'status', 'rejection_reason', 'created_at'];
     return Object.fromEntries(keys.filter((k) => job[k] !== undefined).map((k) => [k, job[k]]));
   }
 
@@ -71,7 +79,9 @@
   function specLine(job) {
     const color = job.color_mode === 'monochrome' ? 'B&W' : 'Color';
     const pages = job.page_range && job.page_range !== 'all' ? ` • pages ${job.page_range}` : '';
-    return `${job.page_count ?? '?'} pg × ${job.copies ?? 1} • ${color} • ${job.paper_size || 'A4'}${pages}`;
+    const sides = isDouble(job) ? ' • Double-sided' : '';
+    const sheets = job.sheets ? ` • ${job.sheets} sheet${job.sheets === 1 ? '' : 's'}` : '';
+    return `${job.page_count ?? '?'} pg × ${job.copies ?? 1} • ${color} • ${job.paper_size || 'A4'}${sides}${pages}${sheets}`;
   }
   function timeAgo(iso) {
     const then = Date.parse(iso || '');
@@ -99,18 +109,27 @@
     $('#tracker-code').textContent = job.tracking_code;
     $('#tracker-file').textContent = `${job.original_filename || 'Document'} · ${specLine(job)}`;
     const status = job.status;
+    const double = isDouble(job);
     const eyebrow = { pending_approval: 'REQUEST SENT', queued: 'APPROVED', printing: 'PRINTING NOW', done: 'ALL DONE', rejected: 'NOT PRINTED', failed: 'NEEDS ATTENTION' };
     const title = {
       pending_approval: `Thanks, ${job.customer_name || 'there'}! We've got it.`,
-      queued: 'Approved — you\'re in the queue.', printing: 'Your file is printing.',
+      queued: 'Approved — you\'re in the queue.',
+      printing: double ? 'Printing side 1 of 2.' : 'Your file is printing.',
+      awaiting_flip: 'Side 1 done — the shop is turning your pages over.',
+      backs_queued: 'Printing side 2 of 2.', printing_back: 'Printing side 2 of 2.',
       done: 'Your prints are ready!', rejected: 'This request was not approved.',
       failed: 'The printer hit a snag.',
     };
+    if (SIDE_TWO.has(status)) eyebrow[status] = 'PRINTING NOW';
+    const printingStep = document.querySelector('#tracker-steps li[data-step="printing"]');
+    printingStep.querySelector('strong').textContent = !double ? 'Printing'
+      : SIDE_TWO.has(status) ? 'Printing side 2 of 2' : status === 'printing' ? 'Printing side 1 of 2' : 'Printing both sides';
+    printingStep.querySelector('small').textContent = double ? 'Double-sided pages are turned over by hand.' : 'Hot off the press.';
     $('#tracker-eyebrow').textContent = eyebrow[status] || 'STATUS';
     $('#tracker-title').textContent = title[status] || STATUS_LABEL[status] || status;
     tracker.dataset.status = status;
 
-    const reached = STEP_ORDER.indexOf(status);
+    const reached = STEP_ORDER.indexOf(SIDE_TWO.has(status) ? 'printing' : status);
     document.querySelectorAll('#tracker-steps li').forEach((li) => {
       const index = STEP_ORDER.indexOf(li.dataset.step);
       li.classList.toggle('complete', reached > index || status === 'done');
@@ -127,7 +146,25 @@
       problem.hidden = false;
       problem.className = 'problem-box failed';
       problem.textContent = 'The shop has been notified and can reprint it. No need to resend.';
+    } else if (status === 'done' && job.print_note) {
+      problem.hidden = false;
+      problem.className = 'problem-box note';
+      problem.textContent = job.print_note.replace(' - ', ' — ');
     } else problem.hidden = true;
+
+    const changes = Array.isArray(job.adjustments) ? job.adjustments : [];
+    const adjusted = $('#tracker-adjusted');
+    adjusted.hidden = changes.length === 0 && !job.owner_message;
+    $('#tracker-adjusted-list').replaceChildren(...changes.map((c) => {
+      const li = document.createElement('li');
+      const show = (v) => VALUE_LABEL[v] ?? String(v);
+      li.textContent = `${FIELD_LABEL[c.field] || c.field}: ${show(c.requested)} → ${show(c.current)}`;
+      return li;
+    }));
+    const message = $('#tracker-owner-message');
+    message.hidden = !job.owner_message;
+    message.textContent = job.owner_message ? `“${job.owner_message}”` : '';
+    $('#tracker-adjusted').querySelector('strong').textContent = changes.length ? 'The shop adjusted your request' : 'Message from the shop';
 
     $('#cancel-request').hidden = status !== 'pending_approval';
     $('#tracker-updated').textContent = `Checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
@@ -282,6 +319,11 @@
     document.querySelectorAll(`.segmented button[data-group="${group}"]`).forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
     if (group === 'color') colorMode = button.dataset.value;
     if (group === 'paper') paperSize = button.dataset.value;
+    if (group === 'sides') {
+      sidesMode = button.dataset.value;
+      $('#flip-options').hidden = sidesMode !== 'double';
+    }
+    if (group === 'flip') flipEdge = button.dataset.value;
     if (group === 'range') {
       rangeMode = button.dataset.value;
       $('#page-range').hidden = rangeMode !== 'custom';
@@ -316,6 +358,7 @@
     form.append('page_range', range);
     form.append('color_mode', colorMode);
     form.append('paper_size', paperSize);
+    form.append('duplex', sidesMode === 'double' ? flipEdge : 'simplex');
 
     const button = $('#send-button');
     button.disabled = true;
@@ -352,6 +395,12 @@
   });
 
   try { $('#customer-name').value = localStorage.getItem(NAME_KEY) || ''; } catch { /* ignore */ }
+  // Hide the double-sided option when the shop has switched it off.
+  api('/api/settings/public').then((settings) => {
+    if (settings.duplex_enabled) return;
+    $('#sides-field').hidden = true;
+    sidesMode = 'simplex';
+  }).catch(() => {});
   renderRecent();
   refreshRecent();
   scheduleRecent();

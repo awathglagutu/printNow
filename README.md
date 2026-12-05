@@ -12,6 +12,22 @@ running.
 | You (owner) | `/admin` | Enter your PIN, preview each request, then **Approve & Print** or **Reject** with a reason |
 | You (owner) | `owner_app/` | The same approval flow as a Flutter phone app (see `owner_app/README.md`) |
 
+## Double-sided printing without a duplex printer
+
+Customers can choose **Double-sided** (long or short edge). PrintNow prints all
+the fronts, then pauses with a **Flip needed** prompt on `/admin` and in the
+app. You reload the printed stack and tap **Backs ready**, and it prints the
+backs. Other approved jobs wait meanwhile, so nothing prints onto your
+half-done stack.
+
+Before the first double-sided job, run the one-time **calibration** (the
+Double-sided tab on `/admin`, or Settings → Calibrate printer in the app). It
+works out whether your printer needs the backs reversed or rotated.
+
+You can also **edit** any pending request before approving it (copies, color,
+sides, paper, pages) and add a message. The customer's tracking page shows what
+changed.
+
 The full API and status lifecycle are in `SPEC.md`.
 
 ## First-time setup
