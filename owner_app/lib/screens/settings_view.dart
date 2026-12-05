@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
 import '../app_state.dart';
+import '../api/print_api.dart';
 import '../theme.dart';
 import '../widgets/url_sheet.dart';
+import 'calibration_screen.dart';
 
 /// Tab 3: host connection, printing preferences, security.
 class SettingsView extends StatefulWidget {
@@ -78,6 +80,38 @@ class _SettingsViewState extends State<SettingsView> {
     if (pin == null || pin.trim().isEmpty) return;
     final error = await state.updatePin(pin);
     messenger.showSnackBar(SnackBar(content: Text(error ?? 'PIN verified and saved.')));
+  }
+
+  Future<void> _saveDuplex(Map<String, dynamic> values) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await AppScope.read(context).updateDuplexSettings(values);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _editReloadHint() async {
+    final state = AppScope.read(context);
+    final controller = TextEditingController(text: state.duplexSettings.reloadHint);
+    final hint = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('How you reload the stack'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 120,
+          decoration: const InputDecoration(hintText: 'e.g. Printed side down, top edge in first'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (hint != null) await _saveDuplex({'reload_hint': hint});
   }
 
   Future<void> _signOut() async {
@@ -178,6 +212,54 @@ class _SettingsViewState extends State<SettingsView> {
                     : 'Warn me if the server switches to DRY_RUN'),
                 value: state.dryRunReminders,
                 onChanged: state.setDryRunReminders,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _SectionTitle('Double-sided'),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.flip),
+                title: const Text('Offer double-sided to customers'),
+                subtitle: const Text('Turn off on busy days. Existing requests are not affected.'),
+                value: state.duplexSettings.enabled,
+                onChanged: (v) => _saveDuplex({'duplex_enabled': v}),
+              ),
+              ListTile(
+                leading: const Icon(Icons.straighten),
+                title: const Text('Calibrate printer'),
+                subtitle: Text(state.duplexSettings.isCalibrated
+                    ? 'Calibrated ${MaterialLocalizations.of(context).formatShortDate(state.duplexSettings.calibratedAt!)}'
+                    : 'Not calibrated yet — do this once before the first double-sided job'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const CalibrationScreen())),
+              ),
+              ListTile(
+                leading: const Icon(Icons.move_down),
+                title: const Text('Reload instructions'),
+                subtitle: Text(state.duplexSettings.reloadHint.isEmpty
+                    ? 'Shown on every flip prompt'
+                    : state.duplexSettings.reloadHint),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _editReloadHint,
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.swap_vert),
+                title: const Text('Reverse the order of backs'),
+                subtitle: const Text('Set by calibration; change only if backs land on the wrong sheets'),
+                value: state.duplexSettings.reverseBacks,
+                onChanged: (v) => _saveDuplex({'reverse_backs': v}),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.screen_rotation_alt),
+                title: const Text('Turn backs upside down'),
+                subtitle: const Text('Set by calibration; change only if backs print upside down'),
+                value: state.duplexSettings.rotateBacks,
+                onChanged: (v) => _saveDuplex({'rotate_backs': v}),
               ),
             ],
           ),

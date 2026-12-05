@@ -67,6 +67,15 @@ class SpecChips extends StatelessWidget {
           background: scheme.inverseSurface,
           bold: true,
         ),
+        job.isDouble
+            ? SpecChip(
+                label: job.duplex == Duplex.short ? 'DOUBLE · SHORT EDGE' : 'DOUBLE-SIDED',
+                icon: Icons.flip,
+                foreground: scheme.onPrimary,
+                background: scheme.primary,
+                bold: true,
+              )
+            : SpecChip(label: 'Single-sided', foreground: scheme.onSurfaceVariant, background: scheme.surfaceContainerHighest),
         SpecChip(label: job.paperSize, foreground: scheme.onSurfaceVariant, background: scheme.surfaceContainerHighest),
         SpecChip(
           label: 'Pages: ${job.pageRange}',

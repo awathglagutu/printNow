@@ -22,9 +22,10 @@ class ApiException implements Exception {
 }
 
 class JobsSnapshot {
-  const JobsSnapshot(this.jobs, this.pendingCount);
+  const JobsSnapshot(this.jobs, this.pendingCount, this.settings);
   final List<PrintJob> jobs;
   final int pendingCount;
+  final DuplexSettings? settings;
 }
 
 /// Thin client for the PrintNow server. Every owner call sends X-Print-Pin.
@@ -117,7 +118,8 @@ class PrintApi {
     final pending = body['pending_count'] is int
         ? body['pending_count'] as int
         : list.where((j) => j.status == JobStatus.pendingApproval).length;
-    return JobsSnapshot(list, pending);
+    final settings = body['settings'];
+    return JobsSnapshot(list, pending, settings is Map<String, dynamic> ? DuplexSettings.fromJson(settings) : null);
   }
 
   Future<PrintJob> _postJob(String path, [Map<String, dynamic>? body]) async {
@@ -137,6 +139,41 @@ class PrintApi {
   Future<PrintJob> reject(int id, String reason) => _postJob('/api/jobs/$id/reject', {'reason': reason});
 
   Future<PrintJob> retry(int id) => _postJob('/api/jobs/$id/retry');
+
+  /// Change print settings of a pending request. Keys: copies, page_range,
+  /// color_mode, paper_size, duplex, printer_name, owner_message.
+  Future<PrintJob> edit(int id, Map<String, dynamic> changes) async {
+    final response = await _send(() => _client.patch(
+          _uri('/api/jobs/$id'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode(changes),
+        ));
+    return PrintJob.fromJson(_json(response));
+  }
+
+  /// Stack reloaded: print side 2.
+  Future<PrintJob> flipReady(int id) => _postJob('/api/jobs/$id/flip/ready');
+
+  /// Skip side 2; the job finishes with a note.
+  Future<PrintJob> flipCancel(int id) => _postJob('/api/jobs/$id/flip/cancel');
+
+  /// Redo side 2 only (after a jam); returns to the flip prompt first.
+  Future<PrintJob> reprintBacks(int id) => _postJob('/api/jobs/$id/reprint-backs');
+
+  Future<DuplexSettings> updateSettings(Map<String, dynamic> values) async {
+    final response = await _send(() => _client.put(
+          _uri('/api/settings'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode(values),
+        ));
+    return DuplexSettings.fromJson(_json(response));
+  }
+
+  /// Queue the 4-page double-sided test used to calibrate the printer.
+  Future<PrintJob> startCalibration({String? printerName}) => _postJob(
+        '/api/calibration',
+        printerName == null || printerName == 'default' ? null : {'printer_name': printerName},
+      );
 
   Future<void> delete(int id) async {
     await _send(() => _client.delete(_uri('/api/jobs/$id'), headers: _headers));

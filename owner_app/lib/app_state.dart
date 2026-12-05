@@ -54,6 +54,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool hasLoadedOnce = false;
   final Set<int> busyIds = {};
   List<String> printers = const [];
+  DuplexSettings duplexSettings = const DuplexSettings();
 
   // ---- settings ----
   bool biometricsAvailable = false;
@@ -67,6 +68,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Emits the number of newly arrived pending requests while the app is open.
   Stream<int> get newRequests => _newRequests.stream;
+
+  final _flipNeeded = StreamController<PrintJob>.broadcast();
+
+  /// Emits a double-sided job the moment its side 1 has finished printing.
+  Stream<PrintJob> get flipNeeded => _flipNeeded.stream;
+  Set<int>? _knownFlipIds;
 
   Timer? _pollTimer;
   Timer? _healthTimer;
@@ -83,12 +90,23 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   List<PrintJob> history(HistoryFilter filter) {
     bool include(JobStatus s) => switch (filter) {
-          HistoryFilter.active => s == JobStatus.queued || s == JobStatus.printing,
+          HistoryFilter.active => s == JobStatus.queued || s.isPrinting || s.isHold,
           HistoryFilter.done => s == JobStatus.done,
           HistoryFilter.issues => s == JobStatus.failed || s == JobStatus.rejected,
         };
     return jobs.where((j) => include(j.status)).toList()..sort((a, b) => b.id.compareTo(a.id));
   }
+
+  /// The double-sided job currently between its two passes (at most one).
+  PrintJob? get flipJob {
+    for (final job in jobs) {
+      if (job.status.isHold) return job;
+    }
+    return null;
+  }
+
+  /// Approved jobs held back until the current flip finishes.
+  int get queuedBehindFlip => jobs.where((j) => j.status == JobStatus.queued).length;
 
   PrintJob? jobById(int id) {
     for (final job in jobs) {
@@ -251,6 +269,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     printers = const [];
     hasLoadedOnce = false;
     _knownPendingIds = null;
+    _knownFlipIds = null;
     loadError = null;
   }
 
@@ -306,6 +325,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final snapshot = await api.jobs(limit: 60);
       jobs = snapshot.jobs;
       pendingCount = snapshot.pendingCount;
+      if (snapshot.settings != null) duplexSettings = snapshot.settings!;
+      final flipIds = jobs.where((j) => j.status == JobStatus.awaitingFlip).map((j) => j.id).toSet();
+      final knownFlips = _knownFlipIds;
+      for (final job in jobs) {
+        if (flipIds.contains(job.id) && (knownFlips == null || !knownFlips.contains(job.id))) {
+          _flipNeeded.add(job);
+        }
+      }
+      _knownFlipIds = flipIds;
       lastUpdated = DateTime.now();
       loadError = null;
       hasLoadedOnce = true;
@@ -400,6 +428,48 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         return updated;
       });
 
+  /// Owner edits a pending request (see PrintApi.edit for keys).
+  Future<PrintJob> edit(PrintJob job, Map<String, dynamic> changes) => _withBusy(job.id, (api) async {
+        final updated = await api.edit(job.id, changes);
+        _replace(updated);
+        return updated;
+      });
+
+  Future<PrintJob> flipReady(PrintJob job) => _withBusy(job.id, (api) async {
+        final updated = await api.flipReady(job.id);
+        _replace(updated);
+        return updated;
+      });
+
+  Future<PrintJob> flipCancel(PrintJob job) => _withBusy(job.id, (api) async {
+        final updated = await api.flipCancel(job.id);
+        _replace(updated);
+        return updated;
+      });
+
+  Future<PrintJob> reprintBacks(PrintJob job) => _withBusy(job.id, (api) async {
+        final updated = await api.reprintBacks(job.id);
+        _replace(updated);
+        // Already on screen as the flip prompt; don't announce it twice.
+        _knownFlipIds = {...?_knownFlipIds, updated.id};
+        return updated;
+      });
+
+  Future<void> updateDuplexSettings(Map<String, dynamic> values) async {
+    final api = _api;
+    if (api == null) throw const ApiException(0, 'Not connected');
+    duplexSettings = await api.updateSettings(values);
+    notifyListeners();
+  }
+
+  Future<PrintJob> startCalibration() async {
+    final api = _api;
+    if (api == null) throw const ApiException(0, 'Not connected');
+    final job = await api.startCalibration(printerName: preferredPrinter);
+    unawaited(refresh());
+    return job;
+  }
+
   Future<void> delete(PrintJob job) => _withBusy(job.id, (api) async {
         await api.delete(job.id);
         jobs = jobs.where((j) => j.id != job.id).toList();
@@ -469,6 +539,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     _newRequests.close();
+    _flipNeeded.close();
     super.dispose();
   }
 }

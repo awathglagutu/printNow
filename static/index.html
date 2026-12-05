@@ -46,6 +46,11 @@
         <li data-step="done"><span class="step-dot"></span><div><strong>Ready for collection</strong><small>Your prints are done.</small></div></li>
       </ol>
       <div id="tracker-problem" class="problem-box" hidden></div>
+      <div id="tracker-adjusted" class="adjusted-box" hidden>
+        <strong>The shop adjusted your request</strong>
+        <ul id="tracker-adjusted-list"></ul>
+        <p id="tracker-owner-message" hidden></p>
+      </div>
       <div class="tracker-footer">
         <span id="tracker-updated" class="last-updated"></span>
         <button id="cancel-request" class="text-danger-button" type="button" hidden>Cancel request</button>
@@ -74,6 +79,12 @@
           <div class="stepper"><button type="button" id="copies-minus" aria-label="Fewer copies">−</button><input id="copies-input" type="number" min="1" max="50" value="1" inputmode="numeric"><button type="button" id="copies-plus" aria-label="More copies">＋</button></div>
         </div>
         <fieldset class="option-field"><legend>Color mode</legend><div class="segmented"><button type="button" data-group="color" data-value="color" aria-pressed="true">Color</button><button type="button" data-group="color" data-value="monochrome" aria-pressed="false">B&amp;W / Grayscale</button></div></fieldset>
+        <fieldset class="option-field" id="sides-field"><legend>Sides</legend><div class="segmented"><button type="button" data-group="sides" data-value="simplex" aria-pressed="true">Single-sided</button><button type="button" data-group="sides" data-value="double" aria-pressed="false">Double-sided</button></div>
+          <div id="flip-options" class="flip-options" hidden>
+            <div class="segmented compact-seg"><button type="button" data-group="flip" data-value="long" aria-pressed="true">Flip on long edge <small>like a book</small></button><button type="button" data-group="flip" data-value="short" aria-pressed="false">Flip on short edge <small>like a notepad</small></button></div>
+            <p class="tiny-note">Double-sided is done by hand, so it may take a little longer.</p>
+          </div>
+        </fieldset>
         <fieldset class="option-field"><legend>Paper size</legend><div class="segmented"><button type="button" data-group="paper" data-value="A4" aria-pressed="true">A4</button><button type="button" data-group="paper" data-value="Letter" aria-pressed="false">Letter</button></div></fieldset>
         <fieldset class="option-field"><legend>Pages</legend><div class="segmented"><button type="button" data-group="range" data-value="all" aria-pressed="true">All pages</button><button type="button" data-group="range" data-value="custom" aria-pressed="false">Custom range</button></div>
           <input id="page-range" class="text-input range-input" type="text" placeholder="e.g. 1-3, 5" autocomplete="off" hidden>

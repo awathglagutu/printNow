@@ -43,9 +43,23 @@
         <select id="printer-select" class="printer-select compact"><option value="default">System default printer</option></select>
       </div>
 
+      <section id="flip-banner" class="flip-banner" role="alert" hidden>
+        <div class="flip-icon" aria-hidden="true">⇅</div>
+        <div class="flip-body">
+          <strong id="flip-title">Flip needed</strong>
+          <p id="flip-hint"></p>
+          <p id="flip-queue" class="flip-queue"></p>
+          <div class="flip-actions">
+            <button id="flip-cancel" class="button button-quiet small-button" type="button">Cancel backs</button>
+            <button id="flip-ready" class="button button-primary" type="button">Backs ready → print side 2</button>
+          </div>
+        </div>
+      </section>
+
       <div class="tabs" role="tablist">
         <button id="tab-pending" class="tab" role="tab" aria-selected="true" data-tab="pending">Needs approval <span id="pending-count" class="count-badge">0</span></button>
-        <button id="tab-history" class="tab" role="tab" aria-selected="false" data-tab="history">Print history</button>
+        <button id="tab-history" class="tab" role="tab" aria-selected="false" data-tab="history">History</button>
+        <button id="tab-setup" class="tab" role="tab" aria-selected="false" data-tab="setup">Double-sided</button>
       </div>
 
       <section id="pending-panel" class="card section-card" role="tabpanel" aria-labelledby="tab-pending">
@@ -62,6 +76,22 @@
         </div>
         <p id="history-empty" class="empty-state">Nothing here yet.</p>
         <div id="history-list" class="job-list" aria-live="polite"></div>
+      </section>
+      <section id="setup-panel" class="card section-card" role="tabpanel" aria-labelledby="tab-setup" hidden>
+        <label class="switch-row"><input id="set-duplex-enabled" type="checkbox"> <span><strong>Offer double-sided to customers</strong><small>Turn off on busy days; existing requests are not affected.</small></span></label>
+        <h3 class="setup-heading">Calibrate your printer</h3>
+        <ol class="setup-steps">
+          <li>Load at least 2 sheets of paper and tap <strong>Print calibration test</strong>.</li>
+          <li>When the flip prompt appears, take the printed sheets out <em>without changing their order</em>, reload them for printing on the other side, then tap <strong>Backs ready</strong>.</li>
+          <li>Check the result: sheet <strong>1</strong> should have <strong>2</strong> on its back, sheet <strong>3</strong> should have <strong>4</strong>, and both arrows on a sheet should point to the same edge. If not, switch the matching option below, save, and print the test again.</li>
+        </ol>
+        <button id="start-calibration" class="button button-quiet full-width" type="button">Print calibration test</button>
+        <label class="switch-row"><input id="set-reverse" type="checkbox"> <span><strong>Reverse the order of backs</strong><small>Switch this if, in the test, sheet 1 had 4 on its back.</small></span></label>
+        <label class="switch-row"><input id="set-rotate" type="checkbox"> <span><strong>Turn backs upside down</strong><small>Switch this if, in the test, the arrows on a sheet pointed opposite ways.</small></span></label>
+        <label class="text-field" for="set-hint">How you reload the stack <span class="muted">(shown on every flip prompt)</span></label>
+        <input id="set-hint" class="text-input" type="text" maxlength="120" placeholder="e.g. Printed side down, top edge into the printer first">
+        <p id="calibrated-at" class="tiny-note"></p>
+        <button id="save-settings" class="button button-primary full-width" type="button">Save calibration</button>
       </section>
       <p id="last-updated" class="last-updated"></p>
     </section>
@@ -83,6 +113,30 @@
       <div class="sheet-actions">
         <button type="submit" value="cancel" class="button button-quiet">Keep</button>
         <button type="submit" value="reject" class="button button-danger">Reject request</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="edit-dialog" class="sheet">
+    <form method="dialog">
+      <p class="eyebrow">EDIT BEFORE PRINTING</p>
+      <h2 id="edit-title">Edit request</h2>
+      <p id="edit-subtitle" class="muted small-text"></p>
+      <p id="edit-requested" class="adjusted-line" hidden></p>
+      <div class="edit-grid">
+        <label>Copies<input id="edit-copies" class="text-input" type="number" min="1" max="50"></label>
+        <label>Color<select id="edit-color" class="text-input"><option value="color">Color</option><option value="monochrome">B&amp;W</option></select></label>
+        <label>Sides<select id="edit-sides" class="text-input"><option value="simplex">Single-sided</option><option value="long">Double · long edge</option><option value="short">Double · short edge</option></select></label>
+        <label>Paper<select id="edit-paper" class="text-input"><option>A4</option><option>Letter</option></select></label>
+      </div>
+      <label class="text-field" for="edit-range">Pages</label>
+      <input id="edit-range" class="text-input" type="text" placeholder="all or 1-3,5">
+      <label class="text-field" for="edit-message">Message to customer <span class="muted">(optional)</span></label>
+      <input id="edit-message" class="text-input" type="text" maxlength="200" placeholder="e.g. Printed single-sided, double-sided unavailable today">
+      <div class="sheet-actions">
+        <button type="submit" value="cancel" class="button button-quiet">Cancel</button>
+        <button type="submit" value="save" class="button button-quiet">Save</button>
+        <button type="submit" value="approve" class="button button-primary">Save &amp; Approve</button>
       </div>
     </form>
   </dialog>

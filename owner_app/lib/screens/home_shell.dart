@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_scope.dart';
+import '../models/print_job.dart';
+import '../widgets/flip_banner.dart';
 import '../widgets/host_status_pill.dart';
 import 'history_view.dart';
 import 'requests_view.dart';
@@ -19,6 +21,8 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   StreamSubscription<int>? _newRequests;
+  StreamSubscription<PrintJob>? _flips;
+  bool _flipSheetOpen = false;
 
   static const _titles = ['Requests', 'Queue & History', 'Host & Settings'];
 
@@ -36,7 +40,17 @@ class _HomeShellState extends State<HomeShell> {
           action: _index == 0 ? null : SnackBarAction(label: 'View', onPressed: () => setState(() => _index = 0)),
         ));
     });
+    _flips = state.flipNeeded.listen(_onFlipNeeded);
     WidgetsBinding.instance.addPostFrameCallback((_) => _offerBiometrics());
+  }
+
+  Future<void> _onFlipNeeded(PrintJob job) async {
+    // The calibration screen shows its own flip step.
+    if (!mounted || _flipSheetOpen || job.customerName == 'Calibration test') return;
+    HapticFeedback.heavyImpact();
+    _flipSheetOpen = true;
+    await showFlipSheet(context, job);
+    _flipSheetOpen = false;
   }
 
   /// After the first PIN unlock, offer fingerprint / face unlock once.
@@ -63,6 +77,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _newRequests?.cancel();
+    _flips?.cancel();
     super.dispose();
   }
 
@@ -75,9 +90,16 @@ class _HomeShellState extends State<HomeShell> {
         title: Text(_titles[_index]),
         actions: const [HostStatusPill()],
       ),
-      body: IndexedStack(
-        index: _index,
-        children: const [RequestsView(), HistoryView(), SettingsView()],
+      body: Column(
+        children: [
+          const FlipBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: _index,
+              children: const [RequestsView(), HistoryView(), SettingsView()],
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,

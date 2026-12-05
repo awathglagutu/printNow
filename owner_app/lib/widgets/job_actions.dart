@@ -85,6 +85,53 @@ class JobActions {
     }
   }
 
+  static Future<bool> flipReady(BuildContext context, PrintJob job) async {
+    HapticFeedback.mediumImpact();
+    try {
+      await AppScope.read(context).flipReady(job);
+      if (context.mounted) _snack(context, 'Printing side 2 for ${job.customerName}…');
+      return true;
+    } on ApiException catch (e) {
+      if (context.mounted) _snack(context, e.message, error: true);
+      return false;
+    }
+  }
+
+  static Future<bool> flipCancel(BuildContext context, PrintJob job) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Skip side 2?'),
+        content: Text('${job.customerName}\'s job will finish with only side 1 printed, '
+            'and the customer will see that note. The queue then continues.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep waiting')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Skip side 2')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return false;
+    try {
+      await AppScope.read(context).flipCancel(job);
+      if (context.mounted) _snack(context, 'Side 2 skipped.');
+      return true;
+    } on ApiException catch (e) {
+      if (context.mounted) _snack(context, e.message, error: true);
+      return false;
+    }
+  }
+
+  static Future<bool> reprintBacks(BuildContext context, PrintJob job) async {
+    try {
+      await AppScope.read(context).reprintBacks(job);
+      if (context.mounted) _snack(context, 'Reload the printed stack, then tap “Backs ready”.');
+      return true;
+    } on ApiException catch (e) {
+      if (context.mounted) _snack(context, e.message, error: true);
+      return false;
+    }
+  }
+
   static Future<bool> delete(BuildContext context, PrintJob job) async {
     final confirmed = await showDialog<bool>(
       context: context,

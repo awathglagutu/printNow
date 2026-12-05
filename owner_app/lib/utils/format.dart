@@ -29,6 +29,13 @@ int pagesPerCopy(int pageCount, String? pageRange) {
   return pages.isEmpty ? pageCount : pages.length;
 }
 
+/// Physical sheets: double-sided prints two pages per sheet, rounded up per copy.
+int sheetCount({required int pageCount, required String pageRange, required int copies, required bool duplex}) {
+  final pages = pagesPerCopy(pageCount, pageRange);
+  final perCopy = duplex ? (pages + 1) ~/ 2 : pages;
+  return perCopy * (copies < 1 ? 1 : copies);
+}
+
 /// Accepts "abc.trycloudflare.com", "https://x.y/", "https://x.y/admin" and
 /// returns a clean origin such as "https://abc.trycloudflare.com".
 /// Returns null when the input cannot be a URL.
