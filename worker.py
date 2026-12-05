@@ -69,27 +69,46 @@ def process_next_job() -> bool:
     return process_one_job()
 
 
-def cleanup_expired_files() -> None:
-    """Purge expired canonical PDFs without touching paths outside staging/."""
+def purge_staged_pdf(job: dict) -> bool:
+    """Delete a job's staged PDF (only inside staging/) and clear its path.
+
+    Returns True when the job no longer references a file on disk.
+    """
+    raw_path = job.get("normalized_pdf_path")
+    if not raw_path:
+        return True
     staging_dir = Path(config.STAGING_DIR).resolve()
+    file_path = Path(raw_path).resolve()
+    if file_path.parent != staging_dir or file_path.suffix.lower() != ".pdf":
+        logger.warning("Skipping cleanup for job %s: file is outside staging", job["id"])
+        return False
+    try:
+        if file_path.exists():
+            if not file_path.is_file():
+                logger.warning("Skipping cleanup for job %s: path is not a file", job["id"])
+                return False
+            file_path.unlink()
+        db.clear_job_file_path(int(job["id"]))
+        return True
+    except OSError:
+        logger.exception("Could not purge staged PDF for job %s", job["id"])
+        return False
+
+
+def cleanup_expired_files() -> None:
+    """Purge expired PDFs of done/failed/rejected jobs; auto-reject stale pending requests.
+
+    Pending requests keep their file until the owner acts, up to the
+    PENDING_RETENTION_HOURS safety cap, after which they are rejected so the
+    customer sees a clear outcome instead of waiting forever.
+    """
     for job in db.get_expired_jobs(config.FILE_RETENTION_MINUTES):
-        raw_path = job.get("normalized_pdf_path")
-        if not raw_path:
-            continue
-        file_path = Path(raw_path).resolve()
-        if file_path.parent != staging_dir or file_path.suffix.lower() != ".pdf":
-            logger.warning("Skipping cleanup for job %s: file is outside staging", job["id"])
-            continue
-        try:
-            if file_path.exists():
-                if not file_path.is_file():
-                    logger.warning("Skipping cleanup for job %s: path is not a file", job["id"])
-                    continue
-                file_path.unlink()
-            db.clear_job_file_path(int(job["id"]))
-            logger.info("Purged expired PDF for job %s: %s", job["id"], file_path)
-        except OSError:
-            logger.exception("Could not purge expired PDF for job %s", job["id"])
+        if purge_staged_pdf(job):
+            logger.info("Purged expired PDF for job %s", job["id"])
+    for job in db.get_stale_pending_jobs(config.PENDING_RETENTION_HOURS):
+        rejected = db.reject_job(int(job["id"]), "Request expired before it was reviewed")
+        if rejected is not None and purge_staged_pdf(rejected):
+            logger.info("Auto-rejected stale pending request %s", job["id"])
 
 
 def run_worker_loop(stop_event: threading.Event | None = None) -> None:

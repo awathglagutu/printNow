@@ -1,5 +1,5 @@
 {
-  "name": "PrintNow Local Printer",
+  "name": "PrintNow Print Requests",
   "short_name": "PrintNow",
   "start_url": "/",
   "display": "standalone",

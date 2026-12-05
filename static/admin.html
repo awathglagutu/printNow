@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6f8">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/styles.css">
+  <title>PrintNow · Owner</title>
+</head>
+<body>
+  <main class="shell">
+    <section id="lock-view" class="lock-view" aria-labelledby="lock-title" hidden>
+      <div class="brand-mark" aria-hidden="true">P</div>
+      <p class="eyebrow">OWNER DASHBOARD</p>
+      <h1 id="lock-title">Approve &amp; print.</h1>
+      <p class="muted lock-copy">Enter your Print PIN to review customer requests.</p>
+      <form id="pin-form" class="card pin-card">
+        <label for="pin-input">Print PIN</label>
+        <input id="pin-input" name="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter your PIN" required>
+        <div class="keypad" aria-label="PIN keypad">
+          <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+          <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+          <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+          <span aria-hidden="true"></span><button type="button" data-key="0">0</button><button type="button" data-key="back" aria-label="Delete last digit">⌫</button>
+        </div>
+        <p id="pin-error" class="inline-error" role="alert" hidden></p>
+        <button id="unlock-button" class="button button-primary full-width" type="submit">Unlock</button>
+      </form>
+      <p class="tiny-note">PIN is saved on this device after verification.</p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <header class="topbar">
+        <div class="brand-lockup"><div class="brand-mark small" aria-hidden="true">P</div><div><p class="eyebrow">OWNER DASHBOARD</p><h1>PrintNow</h1></div></div>
+        <button id="lock-button" class="button button-quiet" type="button">Lock</button>
+      </header>
+      <div id="server-banner" class="server-banner" role="status"><span class="server-dot"></span><span id="server-label">Checking printer…</span><span id="dry-run-badge" class="dry-badge" hidden>DRY RUN MODE</span></div>
+      <div id="global-error" class="notice notice-error" role="alert" hidden></div>
+
+      <div class="printer-row">
+        <label for="printer-select">Approved jobs print to</label>
+        <select id="printer-select" class="printer-select compact"><option value="default">System default printer</option></select>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-pending" class="tab" role="tab" aria-selected="true" data-tab="pending">Needs approval <span id="pending-count" class="count-badge">0</span></button>
+        <button id="tab-history" class="tab" role="tab" aria-selected="false" data-tab="history">Print history</button>
+      </div>
+
+      <section id="pending-panel" class="card section-card" role="tabpanel" aria-labelledby="tab-pending">
+        <p id="pending-empty" class="empty-state">All caught up — no requests waiting. 🎉</p>
+        <div id="pending-list" class="job-list" aria-live="polite"></div>
+      </section>
+
+      <section id="history-panel" class="card section-card" role="tabpanel" aria-labelledby="tab-history" hidden>
+        <div class="filter-chips" role="group" aria-label="Filter history">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="active" aria-pressed="false">Active</button>
+          <button type="button" data-filter="done" aria-pressed="false">Done</button>
+          <button type="button" data-filter="issues" aria-pressed="false">Issues</button>
+        </div>
+        <p id="history-empty" class="empty-state">Nothing here yet.</p>
+        <div id="history-list" class="job-list" aria-live="polite"></div>
+      </section>
+      <p id="last-updated" class="last-updated"></p>
+    </section>
+  </main>
+
+  <dialog id="reject-dialog" class="sheet">
+    <form method="dialog" id="reject-form">
+      <p class="eyebrow">REJECT REQUEST</p>
+      <h2 id="reject-title">Reject this request?</h2>
+      <p class="muted small-text">The customer will see the reason on their tracking page.</p>
+      <div class="preset-reasons">
+        <button type="button" data-reason="Payment not received">Payment not received</button>
+        <button type="button" data-reason="Corrupted or unreadable layout">Corrupted layout</button>
+        <button type="button" data-reason="Duplicate request">Duplicate request</button>
+        <button type="button" data-reason="File content not accepted">Content not accepted</button>
+      </div>
+      <label class="text-field" for="reject-reason">Reason <span class="muted">(optional)</span></label>
+      <input id="reject-reason" class="text-input" type="text" maxlength="200" placeholder="Short reason for the customer">
+      <div class="sheet-actions">
+        <button type="submit" value="cancel" class="button button-quiet">Keep</button>
+        <button type="submit" value="reject" class="button button-danger">Reject request</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/admin.js" defer></script>
+</body>
+</html>

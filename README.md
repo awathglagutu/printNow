@@ -1,9 +1,18 @@
-# PrintNow local print server
+# PrintNow print-request portal
 
-PrintNow accepts PDF and image uploads, converts images to PDF, and sends jobs
-to the Windows default printer. The API and mobile web UI run on the PC; a
-Cloudflare Tunnel or Tailscale Funnel can provide remote access while the PC is
+PrintNow lets customers send PDF and image files to your printer, but nothing
+prints until you approve it. Images are converted to PDF and approved jobs are
+printed silently with SumatraPDF. The API and web pages run on the PC; a
+Cloudflare Tunnel or Tailscale Funnel provides remote access while the PC is
 running.
+
+| Who | Where | What |
+| --- | --- | --- |
+| Customers | `/` | Upload a file, get a tracking code, watch it move from *waiting for approval* to *ready* |
+| You (owner) | `/admin` | Enter your PIN, preview each request, then **Approve & Print** or **Reject** with a reason |
+| You (owner) | `owner_app/` | The same approval flow as a Flutter phone app (see `owner_app/README.md`) |
+
+The full API and status lifecycle are in `SPEC.md`.
 
 ## First-time setup
 
@@ -21,8 +30,10 @@ running.
 Run `start.bat`. It starts the print server in a minimized window and keeps the
 tunnel in the visible console. `cloudflared` must be installed and available on
 `PATH`. The generated `https://*.trycloudflare.com` address is temporary and
-changes when the tunnel restarts. Anyone who has that address can reach the PIN
-screen, so share it only with people you trust. Quick Tunnels are intended for
+changes when the tunnel restarts. Anyone with the address can **submit
+requests** at `/` (they still need your approval to print, and uploads are
+rate-limited per IP). `/admin` and every owner API need your `PRINT_PIN`, so use
+a strong one. Quick Tunnels are intended for
 testing and do not require an account or domain. [Cloudflare Quick Tunnel docs](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
 For a stable Cloudflare hostname, create a named Tunnel in a Cloudflare account
@@ -38,7 +49,8 @@ the device online. [Tailscale Funnel docs](https://tailscale.com/docs/features/t
 
 Set Windows Power & Sleep settings to **Never** while you are away so the PC
 does not suspend the server or tunnel. Leave both the minimized server window
-and the tunnel console running. Completed and failed PDFs are retained in
-`staging/` for `FILE_RETENTION_MINUTES` (30 by default), then removed while their
-job history remains visible. Set the value to `0` to remove files immediately
-after printing.
+and the tunnel console running. Completed, failed and rejected PDFs are retained
+in `staging/` for `FILE_RETENTION_MINUTES` (30 by default), then removed while
+their job history remains visible. Set the value to `0` to remove files
+immediately after printing. Requests nobody approves are auto-rejected after
+`PENDING_RETENTION_HOURS` (24 by default) so customers are not left waiting.

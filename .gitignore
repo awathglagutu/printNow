@@ -4,3 +4,4 @@ staging/
 bin/
 __pycache__/
 .venv/
+prompt.txt
