@@ -155,7 +155,9 @@ async def create_job(
         if total == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
         try:
-            normalized, page_count = prepare_document(str(temp_path), config.STAGING_DIR)
+            normalized, page_count = prepare_document(
+                str(temp_path), config.STAGING_DIR, paper_size=paper_size
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         normalized_path = Path(normalized)
