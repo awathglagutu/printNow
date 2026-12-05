@@ -20,8 +20,10 @@ def main() -> int:
     init_db()
     source = Path(args.input_path).resolve()
     normalized_path, page_count = prepare_document(str(source), config.STAGING_DIR)
+    # Local CLI jobs are trusted, so they skip the public approval step.
     job_id = enqueue_job(source.name, str(source), normalized_path, page_count,
-                         args.copies, args.page_range, args.color, args.paper_size)
+                         args.copies, args.page_range, args.color, args.paper_size,
+                         customer_name="CLI", status="queued")["id"]
     process_next_job()
     row = next((job for job in list_jobs(100000) if job["id"] == job_id), None)
     print(row)

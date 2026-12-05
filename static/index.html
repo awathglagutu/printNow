@@ -2,80 +2,95 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f6f8">
-  <meta name="description" content="Send documents to your local printer.">
+  <meta name="description" content="Send a document to the print shop and track it until it's ready.">
   <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="/styles.css">
-  <title>PrintNow</title>
+  <title>PrintNow · Request a print</title>
 </head>
 <body>
   <main class="shell">
-    <section id="lock-view" class="lock-view" aria-labelledby="lock-title" hidden>
-      <div class="brand-mark" aria-hidden="true">P</div>
-      <p class="eyebrow">YOUR LOCAL PRINT STATION</p>
-      <h1 id="lock-title">Ready when you are.</h1>
-      <p class="muted lock-copy">Enter your Print PIN to connect to your printer.</p>
-      <form id="pin-form" class="card pin-card">
-        <label for="pin-input">Print PIN</label>
-        <input id="pin-input" name="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter your PIN" required>
-        <div class="keypad" aria-label="PIN keypad">
-          <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
-          <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
-          <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
-          <span aria-hidden="true"></span><button type="button" data-key="0">0</button><button type="button" data-key="back" aria-label="Delete last digit">⌫</button>
+    <header class="topbar">
+      <div class="brand-lockup"><div class="brand-mark small" aria-hidden="true">P</div><div><p class="eyebrow">PRINT REQUESTS</p><h1>PrintNow</h1></div></div>
+      <button id="track-toggle" class="button button-quiet" type="button">Track a code</button>
+    </header>
+
+    <form id="track-form" class="card track-card" hidden>
+      <label for="track-input" class="text-field first">Tracking code</label>
+      <div class="inline-row">
+        <input id="track-input" class="text-input mono" type="text" placeholder="ABCD-2345" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button class="button button-primary" type="submit">Check</button>
+      </div>
+      <p id="track-error" class="inline-error" role="alert" hidden></p>
+    </form>
+
+    <!-- Live tracker for the request in focus -->
+    <section id="tracker" class="card section-card tracker-card" aria-live="polite" hidden>
+      <div class="section-heading">
+        <div><p class="eyebrow" id="tracker-eyebrow">REQUEST SENT</p><h2 id="tracker-title">Thanks! We've got it.</h2></div>
+        <button id="tracker-close" class="icon-button" type="button" aria-label="Close tracker">✕</button>
+      </div>
+      <div class="code-box">
+        <div><p class="eyebrow">YOUR TRACKING CODE</p><p id="tracker-code" class="tracking-code mono">----</p></div>
+        <div class="code-actions">
+          <button id="copy-code" class="button button-quiet small-button" type="button">Copy</button>
+          <button id="share-code" class="button button-quiet small-button" type="button">Share link</button>
         </div>
-        <p id="pin-error" class="inline-error" role="alert" hidden></p>
-        <button id="unlock-button" class="button button-primary full-width" type="submit">Unlock Printer</button>
+      </div>
+      <p id="tracker-file" class="tracker-file"></p>
+      <ol id="tracker-steps" class="steps">
+        <li data-step="pending_approval"><span class="step-dot"></span><div><strong>Waiting for owner approval</strong><small>The shop will check your file shortly.</small></div></li>
+        <li data-step="queued"><span class="step-dot"></span><div><strong>Approved &amp; queued</strong><small>Your file is next in line.</small></div></li>
+        <li data-step="printing"><span class="step-dot"></span><div><strong>Printing</strong><small>Hot off the press.</small></div></li>
+        <li data-step="done"><span class="step-dot"></span><div><strong>Ready for collection</strong><small>Your prints are done.</small></div></li>
+      </ol>
+      <div id="tracker-problem" class="problem-box" hidden></div>
+      <div class="tracker-footer">
+        <span id="tracker-updated" class="last-updated"></span>
+        <button id="cancel-request" class="text-danger-button" type="button" hidden>Cancel request</button>
+      </div>
+    </section>
+
+    <section id="request-card" class="card section-card" aria-labelledby="new-request-title">
+      <div class="section-heading"><div><p class="eyebrow">NEW REQUEST</p><h2 id="new-request-title">Send a file to print</h2></div><span class="heading-icon" aria-hidden="true">＋</span></div>
+      <form id="request-form" novalidate>
+        <label class="text-field first" for="customer-name">Your name / reference <span class="req">*</span></label>
+        <input id="customer-name" class="text-input" type="text" maxlength="60" autocomplete="name" placeholder="e.g. Aisyah or Order #142" required>
+
+        <label class="text-field" for="customer-note">Note for the shop <span class="muted">(optional)</span></label>
+        <input id="customer-note" class="text-input" type="text" maxlength="200" placeholder="e.g. Collecting at 5 PM">
+
+        <label class="dropzone" id="dropzone" for="file-input">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <strong id="file-prompt">Choose a file or drop it here</strong>
+          <span class="muted small-text">PDF, JPG or PNG · up to 50 MB</span>
+          <span id="file-details" class="file-details" hidden></span>
+        </label>
+        <input id="file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden>
+
+        <div class="field-row">
+          <label for="copies-input">Copies</label>
+          <div class="stepper"><button type="button" id="copies-minus" aria-label="Fewer copies">−</button><input id="copies-input" type="number" min="1" max="50" value="1" inputmode="numeric"><button type="button" id="copies-plus" aria-label="More copies">＋</button></div>
+        </div>
+        <fieldset class="option-field"><legend>Color mode</legend><div class="segmented"><button type="button" data-group="color" data-value="color" aria-pressed="true">Color</button><button type="button" data-group="color" data-value="monochrome" aria-pressed="false">B&amp;W / Grayscale</button></div></fieldset>
+        <fieldset class="option-field"><legend>Paper size</legend><div class="segmented"><button type="button" data-group="paper" data-value="A4" aria-pressed="true">A4</button><button type="button" data-group="paper" data-value="Letter" aria-pressed="false">Letter</button></div></fieldset>
+        <fieldset class="option-field"><legend>Pages</legend><div class="segmented"><button type="button" data-group="range" data-value="all" aria-pressed="true">All pages</button><button type="button" data-group="range" data-value="custom" aria-pressed="false">Custom range</button></div>
+          <input id="page-range" class="text-input range-input" type="text" placeholder="e.g. 1-3, 5" autocomplete="off" hidden>
+        </fieldset>
+        <p id="form-error" class="inline-error" role="alert" hidden></p>
+        <button id="send-button" class="button button-primary full-width send-button" type="submit"><span class="button-spinner" hidden></span><span class="send-label">Send print request</span></button>
+        <p class="tiny-note center">Nothing prints until the shop owner approves your file.</p>
       </form>
-      <p class="tiny-note">PIN is saved on this device after verification.</p>
     </section>
 
-    <section id="dashboard" hidden>
-      <header class="topbar">
-        <div class="brand-lockup"><div class="brand-mark small" aria-hidden="true">P</div><div><p class="eyebrow">LOCAL PRINT STATION</p><h1>PrintNow</h1></div></div>
-        <button id="lock-button" class="button button-quiet" type="button">Lock</button>
-      </header>
-      <div id="server-banner" class="server-banner" role="status"><span class="server-dot"></span><span id="server-label">Checking printer…</span><span id="dry-run-badge" class="dry-badge" hidden>DRY RUN MODE</span></div>
-      <div id="global-error" class="notice notice-error" role="alert" hidden></div>
-
-      <section class="card section-card" aria-labelledby="new-job-title">
-        <div class="section-heading"><div><p class="eyebrow">START A PRINT</p><h2 id="new-job-title">New print job</h2></div><span class="heading-icon" aria-hidden="true">＋</span></div>
-        <form id="upload-form">
-          <label class="text-field" for="printer-select">Printer</label>
-          <select id="printer-select" class="printer-select" aria-label="Printer">
-            <option value="default">System default printer</option>
-          </select>
-          <label class="dropzone" id="dropzone" for="file-input">
-            <span class="upload-icon" aria-hidden="true">↑</span>
-            <strong id="file-prompt">Choose a file or drop it here</strong>
-            <span class="muted small-text">PDF, JPG or PNG · up to 50 MB</span>
-            <span id="file-details" class="file-details" hidden></span>
-          </label>
-          <input id="file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden>
-
-          <div class="field-row">
-            <label for="copies-input">Copies</label>
-            <div class="stepper"><button type="button" id="copies-minus" aria-label="Fewer copies">−</button><input id="copies-input" type="number" min="1" max="50" value="1" inputmode="numeric"><button type="button" id="copies-plus" aria-label="More copies">＋</button></div>
-          </div>
-          <fieldset class="option-field"><legend>Color mode</legend><div class="segmented"><button type="button" data-group="color" data-value="color" aria-pressed="true">Color</button><button type="button" data-group="color" data-value="monochrome" aria-pressed="false">B&amp;W / Grayscale</button></div></fieldset>
-          <fieldset class="option-field"><legend>Paper size</legend><div class="segmented"><button type="button" data-group="paper" data-value="A4" aria-pressed="true">A4</button><button type="button" data-group="paper" data-value="Letter" aria-pressed="false">Letter</button></div></fieldset>
-          <label class="text-field" for="page-range">Page range <span class="muted">(optional)</span></label>
-          <input id="page-range" type="text" value="all" placeholder="all or e.g. 1-3, 5" autocomplete="off">
-          <button id="send-button" class="button button-primary full-width send-button" type="submit"><span class="button-spinner" hidden></span><span class="send-label">Send to Printer</span></button>
-        </form>
-      </section>
-
-      <section class="card section-card queue-card" aria-labelledby="queue-title">
-        <div class="section-heading"><div><p class="eyebrow">RECENT ACTIVITY</p><h2 id="queue-title">Print queue</h2></div><button id="refresh-button" class="button button-quiet refresh-button" type="button"><span aria-hidden="true">↻</span> Refresh</button></div>
-        <p id="queue-empty" class="empty-state">Your print jobs will show up here.</p>
-        <div id="job-list" class="job-list" aria-live="polite"></div>
-        <p id="last-updated" class="last-updated"></p>
-      </section>
-      <footer class="footer-note">Printed privately on your local printer.</footer>
+    <section id="recent-card" class="card section-card" aria-labelledby="recent-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">ON THIS DEVICE</p><h2 id="recent-title">Your recent requests</h2></div></div>
+      <div id="recent-list" class="job-list"></div>
     </section>
+    <footer class="footer-note">Files are deleted automatically after printing.</footer>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/app.js" defer></script>
+  <script src="/customer.js" defer></script>
 </body>
 </html>

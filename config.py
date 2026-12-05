@@ -6,6 +6,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
 DB_PATH = "jobs.db"
 STAGING_DIR = "staging"
 SUMATRA_PATH = "bin/SumatraPDF.exe"
@@ -13,7 +21,20 @@ POLL_INTERVAL_SECONDS = 2
 DRY_RUN = os.getenv("DRY_RUN", "true").lower() == "true"
 PRINT_PIN = os.getenv("PRINT_PIN", "123456")
 MAX_UPLOAD_MB = 50
-FILE_RETENTION_MINUTES = int(os.getenv("FILE_RETENTION_MINUTES", "30"))
+MAX_COPIES = 50
+# Terminal jobs (done / failed / rejected) keep their staged PDF this long.
+FILE_RETENTION_MINUTES = _int_env("FILE_RETENTION_MINUTES", 30)
+# Requests still waiting for approval are auto-rejected after this safety cap.
+PENDING_RETENTION_HOURS = _int_env("PENDING_RETENTION_HOURS", 24)
+# Public request portal limits.
+REQUEST_RATE_LIMIT = _int_env("REQUEST_RATE_LIMIT", 10)
+REQUEST_RATE_WINDOW_SECONDS = _int_env("REQUEST_RATE_WINDOW_SECONDS", 600)
+MAX_PENDING_JOBS = _int_env("MAX_PENDING_JOBS", 100)
+# Client IP headers (CF-Connecting-IP / X-Forwarded-For) are trusted only when
+# the TCP peer is one of these addresses, i.e. a local tunnel such as cloudflared.
+TRUSTED_PROXIES = {
+    ip.strip() for ip in os.getenv("TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if ip.strip()
+}
 API_HOST = "127.0.0.1"
 API_PORT = 8000
 RUN_EMBEDDED_WORKER = True
