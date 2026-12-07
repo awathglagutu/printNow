@@ -4,6 +4,7 @@ import '../app_scope.dart';
 import '../app_state.dart';
 import '../api/print_api.dart';
 import '../theme.dart';
+import '../widgets/text_prompt_dialog.dart';
 import '../widgets/url_sheet.dart';
 import 'calibration_screen.dart';
 
@@ -18,6 +19,9 @@ class SettingsView extends StatefulWidget {
 class _SettingsViewState extends State<SettingsView> {
   bool _loadingPrinters = false;
   String? _printerError;
+
+  /// Slider position while dragging; saved once when the drag ends.
+  double? _thresholdDraft;
 
   @override
   void initState() {
@@ -49,37 +53,54 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _changePin() async {
-    final controller = TextEditingController();
     final state = AppScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
-    final pin = await showDialog<String>(
+    final pin = await showTextPrompt(
+      context,
+      title: 'Update saved PIN',
+      message: 'Change PRINT_PIN in the server\'s .env and restart it first, then enter the new PIN here.',
+      labelText: 'New PIN',
+      obscureText: true,
+      keyboardType: TextInputType.number,
+      confirmLabel: 'Verify & save',
+    );
+    if (pin == null || pin.isEmpty) return;
+    final error = await state.updatePin(pin);
+    messenger.showSnackBar(SnackBar(content: Text(error ?? 'PIN verified and saved.')));
+  }
+
+  Future<void> _choosePrinter() async {
+    final state = AppScope.read(context);
+    final options = {'default', ...state.printers, state.preferredPrinter}.toList();
+    final chosen = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Update saved PIN'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Change PRINT_PIN in the server\'s .env and restart it first, then enter the new PIN here.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'New PIN'),
+      builder: (context) => SimpleDialog(
+        title: const Text('Print approved jobs to'),
+        children: [
+          for (final printer in options)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text(printer == 'default' ? 'System default printer' : printer),
+              trailing: printer == state.preferredPrinter ? const Icon(Icons.check) : null,
+              selected: printer == state.preferredPrinter,
+              onTap: () => Navigator.pop(context, printer),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Verify & save')),
+          if (_printerError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: Text('Could not list printers: $_printerError', style: Theme.of(context).textTheme.bodySmall),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16, top: 8),
+              child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+            ),
+          ),
         ],
       ),
     );
-    controller.dispose();
-    if (pin == null || pin.trim().isEmpty) return;
-    final error = await state.updatePin(pin);
-    messenger.showSnackBar(SnackBar(content: Text(error ?? 'PIN verified and saved.')));
+    if (chosen != null) await state.setPreferredPrinter(chosen);
   }
 
   Future<void> _saveDuplex(Map<String, dynamic> values) async {
@@ -92,25 +113,14 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _editReloadHint() async {
-    final state = AppScope.read(context);
-    final controller = TextEditingController(text: state.duplexSettings.reloadHint);
-    final hint = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('How you reload the stack'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 120,
-          decoration: const InputDecoration(hintText: 'e.g. Printed side down, top edge in first'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Save')),
-        ],
-      ),
+    final hint = await showTextPrompt(
+      context,
+      title: 'How you reload the stack',
+      message: 'Shown on every flip prompt, so you reload it the same way each time.',
+      initialValue: AppScope.read(context).duplexSettings.reloadHint,
+      hintText: 'e.g. Printed side down, top edge in first',
+      maxLength: 120,
     );
-    controller.dispose();
     if (hint != null) await _saveDuplex({'reload_hint': hint});
   }
 
@@ -135,7 +145,7 @@ class _SettingsViewState extends State<SettingsView> {
     final state = AppScope.of(context);
     final tones = Tones.of(context);
     final theme = Theme.of(context);
-    final printerOptions = {'default', ...state.printers, state.preferredPrinter}.toList();
+    final threshold = _thresholdDraft?.round() ?? state.approvalThreshold;
     final statusText = switch (state.hostStatus) {
       HostStatus.online => ('Online', tones.emerald),
       HostStatus.dryRun => ('Online · dry run', tones.amber),
@@ -174,35 +184,34 @@ class _SettingsViewState extends State<SettingsView> {
               ListTile(
                 leading: const Icon(Icons.print_outlined),
                 title: const Text('Print approved jobs to'),
-                subtitle: _printerError != null
-                    ? Text('Could not list printers: $_printerError', maxLines: 2)
-                    : null,
+                subtitle: Text(
+                  _printerError != null && state.printers.isEmpty
+                      ? 'Could not list printers: $_printerError'
+                      : (state.preferredPrinter == 'default' ? 'System default printer' : state.preferredPrinter),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 trailing: _loadingPrinters
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : DropdownButton<String>(
-                        value: state.preferredPrinter,
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          for (final p in printerOptions)
-                            DropdownMenuItem(value: p, child: Text(p == 'default' ? 'System default' : p)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) state.setPreferredPrinter(v);
-                        },
-                      ),
+                    : const Icon(Icons.chevron_right),
+                onTap: _loadingPrinters ? null : _choosePrinter,
               ),
               ListTile(
                 leading: const Icon(Icons.warning_amber_rounded),
                 title: const Text('Confirm large jobs'),
-                subtitle: Text('Ask before approving more than ${state.approvalThreshold} sheets'),
+                subtitle: Text('Ask before approving more than $threshold sheets'),
               ),
               Slider(
-                value: state.approvalThreshold.clamp(5, 200).toDouble(),
+                value: threshold.clamp(5, 200).toDouble(),
                 min: 5,
                 max: 200,
                 divisions: 39,
-                label: '${state.approvalThreshold}',
-                onChanged: (v) => state.setApprovalThreshold(v.round()),
+                label: '$threshold',
+                onChanged: (v) => setState(() => _thresholdDraft = v),
+                onChangeEnd: (v) async {
+                  await state.setApprovalThreshold(v.round());
+                  if (mounted) setState(() => _thresholdDraft = null);
+                },
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.science_outlined),
@@ -224,7 +233,10 @@ class _SettingsViewState extends State<SettingsView> {
               SwitchListTile(
                 secondary: const Icon(Icons.flip),
                 title: const Text('Offer double-sided to customers'),
-                subtitle: const Text('Turn off on busy days. Existing requests are not affected.'),
+                subtitle: Text(state.duplexSettings.enabled
+                    ? 'Customers can choose single- or double-sided.'
+                    : 'Off: customers see the option greyed out and files print on one side. '
+                        'Requests already sent are not affected.'),
                 value: state.duplexSettings.enabled,
                 onChanged: (v) => _saveDuplex({'duplex_enabled': v}),
               ),

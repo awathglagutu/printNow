@@ -22,6 +22,9 @@ void main() {
     test('single-sided', () => expect(sheetCount(pageCount: 5, pageRange: 'all', copies: 2, duplex: false), 10));
     test('double-sided pads odd pages per copy', () => expect(sheetCount(pageCount: 5, pageRange: 'all', copies: 2, duplex: true), 6));
     test('double-sided with range', () => expect(sheetCount(pageCount: 12, pageRange: '1-4', copies: 1, duplex: true), 2));
+    test('2 per sheet', () => expect(sheetCount(pageCount: 5, pageRange: 'all', copies: 1, duplex: false, pagesPerSheet: 2), 3));
+    test('4 per sheet, double-sided, 2 copies',
+        () => expect(sheetCount(pageCount: 5, pageRange: 'all', copies: 2, duplex: true, pagesPerSheet: 4), 2));
   });
 
   test('timeAgo', () {
@@ -72,5 +75,49 @@ void main() {
     expect(job.isDouble, isTrue);
     expect(job.totalSheets, 6);
     expect(job.adjustments.single.label, 'Color: Color → B&W');
+  });
+
+  test('pages per sheet is read and labelled', () {
+    final job = PrintJob.fromJson({
+      'id': 9,
+      'status': 'pending_approval',
+      'page_count': 5,
+      'copies': 1,
+      'pages_per_sheet': 2,
+      'adjustments': [
+        {'field': 'pages_per_sheet', 'requested': 1, 'current': 2},
+      ],
+    });
+    expect(job.pagesPerSheet, 2);
+    expect(job.totalSheets, 3);
+    expect(job.adjustments.single.label, 'Per sheet: 1 → 2');
+  });
+
+  test('formatRm', () {
+    expect(formatRm(180), 'RM1.80');
+    expect(formatRm(0), 'RM0.00');
+  });
+
+  test('batch fields and totals', () {
+    PrintJob job(int id, int index, String status, int price) => PrintJob.fromJson({
+          'id': id,
+          'status': status,
+          'page_count': 2,
+          'copies': 1,
+          'batch_code': 'K7PQ-2XMD',
+          'batch_index': index,
+          'batch_size': 3,
+          'price_cents': price,
+          'sheets': 2,
+        });
+    final a = job(1, 1, 'pending_approval', 80);
+    final b = job(2, 2, 'pending_approval', 50);
+    final c = job(3, 3, 'rejected', 200);
+    expect(a.displayCode, 'K7PQ-2XMD · 1/3');
+    final batch = PrintBatch(code: 'K7PQ-2XMD', files: [a, b], charged: [a, b]);
+    expect(batch.fileCount, 3);
+    expect(batch.totalCents, 130);
+    expect(batch.totalSheets, 4);
+    expect(c.priceCents, 200);
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_scope.dart';
 import '../app_state.dart';
 import '../theme.dart';
+import '../utils/format.dart';
 import '../widgets/triage_card.dart';
 import '../widgets/url_sheet.dart';
 
@@ -14,6 +15,7 @@ class RequestsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final pending = state.pendingJobs;
+    final batches = state.pendingBatches;
     final tones = Tones.of(context);
     final theme = Theme.of(context);
 
@@ -23,6 +25,13 @@ class RequestsView extends StatelessWidget {
           icon: Icons.science_outlined,
           color: tones.amber,
           text: 'Dry run is on — approved jobs are simulated, nothing prints.',
+        ),
+      if (state.serverOutdated)
+        _Banner(
+          icon: Icons.system_update_alt,
+          color: tones.rose,
+          text: 'Your PC is running an older PrintNow server (${state.health?.version ?? '?'}), so requests with '
+              'several files won\'t work. Close the old “Remote Print Server” window and run start.bat again.',
         ),
       if (state.hostStatus == HostStatus.offline)
         _Banner(
@@ -36,7 +45,9 @@ class RequestsView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
           child: Text(
-            '${pending.length} waiting · ${pending.fold<int>(0, (sum, j) => sum + j.totalSheets)} sheets total',
+            '${batches.length} request${batches.length == 1 ? '' : 's'} · ${filesLabel(pending.length)} · '
+            '${sheetsLabel(pending.fold<int>(0, (sum, j) => sum + j.totalSheets))} · '
+            '${formatRm(batches.fold<int>(0, (sum, b) => sum + b.totalCents))}',
             style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
         ),
@@ -54,10 +65,10 @@ class RequestsView extends StatelessWidget {
                 if (pending.isEmpty)
                   _EmptyState(offline: state.hostStatus == HostStatus.offline)
                 else
-                  for (final job in pending)
+                  for (final batch in batches)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: TriageCard(key: ValueKey(job.id), job: job),
+                      child: BatchCard(key: ValueKey(batch.code), batch: batch),
                     ),
               ],
             ),

@@ -19,6 +19,21 @@ stays on every tab until you tap **Backs ready** (or **Cancel backs**). Finished
 double-sided jobs offer **Backs only** (reprint side 2 after a jam) and **All**.
 Run **Settings → Calibrate printer** once first.
 
+**Requests with several files:** each request (up to 5 files) is one card. Every
+file shows its settings, its price, and Preview / Edit / Reject (and Approve
+when there are several). The footer shows what the customer pays (COD) with
+**Approve all & Print** / **Reject all**. In the PDF preview, the ‹ › arrows
+step through the request's files; after you approve or reject one, it moves on
+to the next waiting file.
+
+**History pages:** Done and Issues load 10 jobs at a time from the server, with
+‹ Page 2 of 5 › at the bottom. Active shows everything, since it is always short.
+
+**As printed preview:** the PDF preview opens in **As printed** mode: page range
+and pages per sheet applied, one page per printed side, in greyscale for B&W
+jobs, with the total sheet count. Switch to **Original** to see the uploaded
+file.
+
 **Edit before approving:** the ⚙ button on a request card (or in the PDF
 preview) opens an edit sheet for copies, color, sides, paper, pages and a
 message to the customer, with **Save** or **Save & Approve**.

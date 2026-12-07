@@ -29,10 +29,27 @@ int pagesPerCopy(int pageCount, String? pageRange) {
   return pages.isEmpty ? pageCount : pages.length;
 }
 
+/// 180 -> "RM1.80" (prices are kept in sen).
+String formatRm(int cents) => 'RM${(cents / 100).toStringAsFixed(2)}';
+
+/// "1 file", "3 files".
+String filesLabel(int count) => '$count file${count == 1 ? '' : 's'}';
+
+/// "1 sheet", "6 sheets".
+String sheetsLabel(int count) => '$count sheet${count == 1 ? '' : 's'}';
+
 /// Physical sheets: double-sided prints two pages per sheet, rounded up per copy.
-int sheetCount({required int pageCount, required String pageRange, required int copies, required bool duplex}) {
+int sheetCount({
+  required int pageCount,
+  required String pageRange,
+  required int copies,
+  required bool duplex,
+  int pagesPerSheet = 1,
+}) {
   final pages = pagesPerCopy(pageCount, pageRange);
-  final perCopy = duplex ? (pages + 1) ~/ 2 : pages;
+  final perSheet = pagesPerSheet < 1 ? 1 : pagesPerSheet;
+  final sides = (pages + perSheet - 1) ~/ perSheet;
+  final perCopy = duplex ? (sides + 1) ~/ 2 : sides;
   return perCopy * (copies < 1 ? 1 : copies);
 }
 

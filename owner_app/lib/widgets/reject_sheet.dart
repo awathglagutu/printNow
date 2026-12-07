@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/print_job.dart';
 import '../theme.dart';
+import 'sheet_padding.dart';
 
 const presetRejectReasons = <String>[
   'Payment not received',
@@ -11,17 +12,19 @@ const presetRejectReasons = <String>[
 ];
 
 /// Returns the reason (possibly empty) when the owner confirms, or null on cancel.
-Future<String?> showRejectSheet(BuildContext context, PrintJob job) {
+Future<String?> showRejectSheet(BuildContext context, PrintJob job, {String? title, String? subtitle}) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _RejectSheet(job: job),
+    builder: (_) => _RejectSheet(job: job, title: title, subtitle: subtitle),
   );
 }
 
 class _RejectSheet extends StatefulWidget {
-  const _RejectSheet({required this.job});
+  const _RejectSheet({required this.job, this.title, this.subtitle});
+  final String? title;
+  final String? subtitle;
   final PrintJob job;
 
   @override
@@ -48,15 +51,15 @@ class _RejectSheetState extends State<_RejectSheet> {
     final tones = Tones.of(context);
     final theme = Theme.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: sheetPadding(context),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Reject ${widget.job.customerName}\'s request?',
+          Text(widget.title ?? 'Reject ${widget.job.originalFilename}?',
               style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text('${widget.job.originalFilename} · the customer sees this reason on their tracking page.',
+          Text('${widget.subtitle ?? widget.job.customerName} · the customer sees this reason on their tracking page.',
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 16),
           Wrap(

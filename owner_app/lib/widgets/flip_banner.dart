@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_scope.dart';
 import '../models/print_job.dart';
 import '../theme.dart';
+import '../utils/format.dart';
 import 'job_actions.dart';
 
 const defaultReloadHint =
@@ -123,7 +124,7 @@ Future<void> showFlipSheet(BuildContext context, PrintJob job) {
               Text('Side 1 is done', textAlign: TextAlign.center,
                   style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
-              Text('${current.customerName} · ${current.originalFilename} · ${current.totalSheets} sheets',
+              Text('${current.customerName} · ${current.originalFilename} · ${sheetsLabel(current.totalSheets)}',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               const SizedBox(height: 16),

@@ -28,6 +28,32 @@ You can also **edit** any pending request before approving it (copies, color,
 sides, paper, pages) and add a message. The customer's tracking page shows what
 changed.
 
+**Pages per sheet and print preview:** customers can print 1, 2 or 4 pages on
+each side of the paper. After choosing a file, they see a live preview of
+every sheet, like a browser's print dialog, with the total sheet count. It
+reflects pages per sheet, page range, B&W, paper size and double-sided. The
+owner gets the same preview (Preview PDF on `/admin`; As printed / Original in
+the app) and can change pages per sheet with Edit. The preview uses pdf.js
+(Apache-2.0), stored in `static/vendor/pdfjs`, so it needs no internet access.
+
+**Several files per request and pricing:** customers can add up to 5 files
+(PDF, Word, JPG or PNG) to one request, each with its own settings. The form
+shows one file at a time with numbered tabs, and an order summary shows each
+file's price and the total next to the Send button. Prices are per sheet: B&W
+RM0.20 (1 side) / RM0.30 (2 sides), color RM0.50 / RM0.80, and COD is free.
+Change them in `.env`. On `/admin` and in the app, each request is one card
+with its files, prices and **Approve all & Print**.
+
+**Word files** need Microsoft Word or LibreOffice on this PC. After updating,
+run `pip install -r requirements.txt` once (it adds `pywin32`, which lets
+PrintNow use Word). Without either program, Word uploads are refused with a
+message asking for a PDF.
+
+**After updating PrintNow, always run `start.bat` again.** It now stops the old
+server for you. If the page says the print station is "running an older version",
+or the owner app shows the same banner, an old "Remote Print Server" window is
+still running the previous code; close it and run `start.bat` again.
+
 The full API and status lifecycle are in `SPEC.md`.
 
 ## First-time setup

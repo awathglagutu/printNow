@@ -7,6 +7,10 @@ enum JobStatus {
   awaitingFlip('awaiting_flip', 'Flip needed'),
   backsQueued('backs_queued', 'Side 2 next'),
   printingBack('printing_back', 'Printing side 2'),
+
+  /// Printed; waits for the owner to check the prints before the customer is
+  /// told they're ready for delivery.
+  finalCheck('final_check', 'Final check'),
   done('done', 'Done'),
   failed('failed', 'Failed'),
   rejected('rejected', 'Rejected'),
@@ -24,7 +28,7 @@ enum JobStatus {
 
   bool get isPrinting => this == printing || this == printingBack;
 
-  bool get isActive => this == pendingApproval || this == queued || this == printing || isHold;
+  bool get isActive => this == pendingApproval || this == queued || this == printing || isHold || this == finalCheck;
 }
 
 /// Print sides. `long`/`short` are manual two-pass double-sided jobs.
@@ -55,9 +59,12 @@ class Adjustment {
     'color_mode': 'Color',
     'paper_size': 'Paper',
     'duplex': 'Sides',
+    'pages_per_sheet': 'Per sheet',
   };
 
-  static String valueLabel(String value) => switch (value) {
+  static String valueLabel(String value, [String? field]) => field == 'pages_per_sheet'
+      ? value
+      : switch (value) {
         'color' => 'Color',
         'monochrome' => 'B&W',
         'simplex' => 'Single',
@@ -66,7 +73,8 @@ class Adjustment {
         _ => value,
       };
 
-  String get label => '${_fieldLabels[field] ?? field}: ${valueLabel(requested)} → ${valueLabel(current)}';
+  String get label =>
+      '${_fieldLabels[field] ?? field}: ${valueLabel(requested, field)} → ${valueLabel(current, field)}';
 }
 
 class PrintJob {
@@ -83,12 +91,18 @@ class PrintJob {
     required this.customerName,
     required this.customerNote,
     required this.fileAvailable,
+    this.customerRoom = '',
     this.duplex = Duplex.simplex,
+    this.pagesPerSheet = 1,
     this.serverSheets,
     this.adjustments = const [],
     this.ownerMessage = '',
     this.printNote = '',
     this.trackingCode,
+    this.batchCode,
+    this.batchIndex = 1,
+    this.batchSize = 1,
+    this.priceCents = 0,
     this.rejectionReason,
     this.errorMessage,
     this.createdAt,
@@ -106,13 +120,27 @@ class PrintJob {
   final String printerName;
   final String customerName;
   final String customerNote;
+
+  /// Where to deliver, e.g. "Block A 101" (empty for older requests).
+  final String customerRoom;
   final bool fileAvailable;
   final Duplex duplex;
+
+  /// 1, 2 or 4 document pages printed on each side of the paper.
+  final int pagesPerSheet;
   final int? serverSheets;
   final List<Adjustment> adjustments;
   final String ownerMessage;
   final String printNote;
   final String? trackingCode;
+
+  /// The customer's tracking code; shared by every file sent together (max 5).
+  final String? batchCode;
+  final int batchIndex;
+  final int batchSize;
+
+  /// What this file costs the customer, in sen (RM0.01).
+  final int priceCents;
   final String? rejectionReason;
   final String? errorMessage;
   final DateTime? createdAt;
@@ -125,9 +153,22 @@ class PrintJob {
 
   /// Physical sheets of paper (double-sided halves it, rounded up per copy).
   int get totalSheets =>
-      serverSheets ?? sheetCount(pageCount: pageCount, pageRange: pageRange, copies: copies, duplex: isDouble);
-  String get displayCode => trackingCode ?? '#$id';
-  bool get canRetry => fileAvailable && (status == JobStatus.done || status == JobStatus.failed);
+      serverSheets ??
+      sheetCount(
+        pageCount: pageCount,
+        pageRange: pageRange,
+        copies: copies,
+        duplex: isDouble,
+        pagesPerSheet: pagesPerSheet,
+      );
+  String get requestCode => batchCode ?? trackingCode ?? '#$id';
+  String get displayCode => batchSize > 1 ? '$requestCode · $batchIndex/$batchSize' : requestCode;
+  bool get canRetry =>
+      fileAvailable && (status == JobStatus.finalCheck || status == JobStatus.done || status == JobStatus.failed);
+
+  /// Final check done, or a failed job the owner printed by hand.
+  bool get canComplete => status == JobStatus.finalCheck || status == JobStatus.failed;
+  bool get canDownload => fileAvailable && status != JobStatus.rejected;
   bool get canReprintBacks => isDouble && canRetry;
 
   factory PrintJob.fromJson(Map<String, dynamic> json) {
@@ -150,8 +191,10 @@ class PrintJob {
       printerName: asString(json['printer_name'], 'default'),
       customerName: asString(json['customer_name'], 'Guest'),
       customerNote: (json['customer_note'] as String?)?.trim() ?? '',
+      customerRoom: (json['customer_room'] as String?)?.trim() ?? '',
       fileAvailable: json['file_available'] == true,
       duplex: Duplex.parse(json['duplex'] as String?),
+      pagesPerSheet: const {1, 2, 4}.contains(json['pages_per_sheet']) ? json['pages_per_sheet'] as int : 1,
       serverSheets: json['sheets'] is int ? json['sheets'] as int : null,
       adjustments: rawAdjustments is List
           ? [
@@ -162,12 +205,44 @@ class PrintJob {
       ownerMessage: (json['owner_message'] as String?)?.trim() ?? '',
       printNote: (json['print_note'] as String?)?.trim() ?? '',
       trackingCode: json['tracking_code'] as String?,
+      batchCode: json['batch_code'] as String?,
+      batchIndex: asInt(json['batch_index'], 1),
+      batchSize: asInt(json['batch_size'], 1),
+      priceCents: asInt(json['price_cents'], 0),
       rejectionReason: (json['rejection_reason'] as String?)?.trim(),
       errorMessage: json['error_message'] as String?,
       createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal(),
       updatedAt: DateTime.tryParse('${json['updated_at']}')?.toLocal(),
     );
   }
+}
+
+/// One customer request: the files still waiting for approval, plus every
+/// file the customer will pay for (rejected files excluded).
+class PrintBatch {
+  const PrintBatch({required this.code, required this.files, required this.charged});
+
+  final String code;
+  final List<PrintJob> files;
+  final List<PrintJob> charged;
+
+  PrintJob get first => files.first;
+  int get fileCount => first.batchSize > files.length ? first.batchSize : files.length;
+  int get totalSheets => charged.fold(0, (sum, j) => sum + j.totalSheets);
+  int get totalCents => charged.fold(0, (sum, j) => sum + j.priceCents);
+  int get waitingSheets => files.fold(0, (sum, j) => sum + j.totalSheets);
+  bool get anyColor => files.any((j) => j.isColor);
+}
+
+/// One page of finished jobs from GET /api/history.
+class HistoryPage {
+  const HistoryPage({required this.jobs, required this.total, required this.page, required this.pages});
+  final List<PrintJob> jobs;
+  final int total;
+  final int page;
+  final int pages;
+
+  static const empty = HistoryPage(jobs: [], total: 0, page: 1, pages: 1);
 }
 
 /// Shop-wide double-sided settings (returned with every job list).
@@ -198,14 +273,18 @@ class DuplexSettings {
 }
 
 class HealthInfo {
-  const HealthInfo({required this.ok, required this.dryRun, this.version});
+  const HealthInfo({required this.ok, required this.dryRun, this.version, this.apiVersion = 0});
   final bool ok;
   final bool dryRun;
   final String? version;
+
+  /// Server API level; 0 for servers from before it was reported.
+  final int apiVersion;
 
   factory HealthInfo.fromJson(Map<String, dynamic> json) => HealthInfo(
         ok: json['status'] == 'ok',
         dryRun: json['dry_run'] == true,
         version: json['version']?.toString(),
+        apiVersion: json['api_version'] is int ? json['api_version'] as int : 0,
       );
 }

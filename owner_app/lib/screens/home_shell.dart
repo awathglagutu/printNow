@@ -85,6 +85,7 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final pending = state.pendingJobs.length;
+    final checking = state.finalCheckCount;
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_index]),
@@ -110,7 +111,11 @@ class _HomeShellState extends State<HomeShell> {
             selectedIcon: Badge(isLabelVisible: pending > 0, label: Text('$pending'), child: const Icon(Icons.inbox)),
             label: 'Requests',
           ),
-          const NavigationDestination(icon: Icon(Icons.print_outlined), selectedIcon: Icon(Icons.print), label: 'Queue'),
+          NavigationDestination(
+            icon: Badge(isLabelVisible: checking > 0, label: Text('$checking'), child: const Icon(Icons.print_outlined)),
+            selectedIcon: Badge(isLabelVisible: checking > 0, label: Text('$checking'), child: const Icon(Icons.print)),
+            label: 'Queue',
+          ),
           const NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Settings'),
         ],
       ),

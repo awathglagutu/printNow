@@ -56,6 +56,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   List<String> printers = const [];
   DuplexSettings duplexSettings = const DuplexSettings();
 
+  /// Jobs per status in the whole database (from the last refresh).
+  Map<String, int> statusCounts = const {};
+
+  int get doneCount => statusCounts['done'] ?? 0;
+  int get issuesCount => (statusCounts['failed'] ?? 0) + (statusCounts['rejected'] ?? 0);
+
   // ---- settings ----
   bool biometricsAvailable = false;
   bool biometricsEnabled = false;
@@ -83,19 +89,47 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Set<int>? _knownPendingIds;
 
   bool get isDryRun => health?.dryRun ?? false;
+
+  /// Server API level this app needs (4 = multi-file requests and pricing).
+  static const requiredApiVersion = 4;
+
+  /// An old server is still running after an update (e.g. its window was left open).
+  bool get serverOutdated {
+    final info = health;
+    return info != null && info.ok && info.apiVersion < requiredApiVersion;
+  }
   bool get hasSavedConnection => baseUrl != null && _pin != null;
 
   List<PrintJob> get pendingJobs =>
       jobs.where((j) => j.status == JobStatus.pendingApproval).toList()..sort((a, b) => a.id.compareTo(b.id));
 
+  /// Waiting files grouped per customer request, oldest request first.
+  List<PrintBatch> get pendingBatches {
+    final groups = <String, List<PrintJob>>{};
+    for (final job in pendingJobs) {
+      groups.putIfAbsent(job.requestCode, () => []).add(job);
+    }
+    return [
+      for (final entry in groups.entries)
+        PrintBatch(
+          code: entry.key,
+          files: entry.value..sort((a, b) => a.batchIndex.compareTo(b.batchIndex)),
+          charged: jobs.where((j) => j.requestCode == entry.key && j.status != JobStatus.rejected).toList(),
+        ),
+    ];
+  }
+
   List<PrintJob> history(HistoryFilter filter) {
     bool include(JobStatus s) => switch (filter) {
-          HistoryFilter.active => s == JobStatus.queued || s.isPrinting || s.isHold,
+          HistoryFilter.active => s == JobStatus.queued || s.isPrinting || s.isHold || s == JobStatus.finalCheck,
           HistoryFilter.done => s == JobStatus.done,
           HistoryFilter.issues => s == JobStatus.failed || s == JobStatus.rejected,
         };
     return jobs.where((j) => include(j.status)).toList()..sort((a, b) => b.id.compareTo(a.id));
   }
+
+  /// Printed jobs waiting for the owner's final check.
+  int get finalCheckCount => jobs.where((j) => j.status == JobStatus.finalCheck).length;
 
   /// The double-sided job currently between its two passes (at most one).
   PrintJob? get flipJob {
@@ -267,6 +301,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     jobs = const [];
     pendingCount = 0;
     printers = const [];
+    statusCounts = const {};
     hasLoadedOnce = false;
     _knownPendingIds = null;
     _knownFlipIds = null;
@@ -326,6 +361,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       jobs = snapshot.jobs;
       pendingCount = snapshot.pendingCount;
       if (snapshot.settings != null) duplexSettings = snapshot.settings!;
+      if (snapshot.counts.isNotEmpty) statusCounts = snapshot.counts;
       final flipIds = jobs.where((j) => j.status == JobStatus.awaitingFlip).map((j) => j.id).toSet();
       final knownFlips = _knownFlipIds;
       for (final job in jobs) {
@@ -422,6 +458,39 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         return updated;
       });
 
+  /// Approve every waiting file of [batch]. Returns how many were approved.
+  Future<int> approveBatch(PrintBatch batch) => _withBusyAll(
+        batch.files.map((j) => j.id),
+        (api) => api.approveBatch(batch.code, printerName: preferredPrinter),
+      );
+
+  Future<void> rejectBatch(PrintBatch batch, String reason) => _withBusyAll(
+        batch.files.map((j) => j.id),
+        (api) => api.rejectBatch(batch.code, reason),
+      );
+
+  Future<T> _withBusyAll<T>(Iterable<int> ids, Future<T> Function(PrintApi api) action) async {
+    final api = _api;
+    if (api == null) throw const ApiException(0, 'Not connected');
+    final marked = ids.toSet();
+    if (marked.any(busyIds.contains)) throw const ApiException(409, 'Already working on this request');
+    busyIds.addAll(marked);
+    notifyListeners();
+    try {
+      return await action(api);
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) {
+        lockMessage = 'The PIN was changed on the server. Enter the new PIN.';
+        lock();
+      }
+      rethrow;
+    } finally {
+      busyIds.removeAll(marked);
+      notifyListeners();
+      unawaited(refresh());
+    }
+  }
+
   Future<PrintJob> retry(PrintJob job) => _withBusy(job.id, (api) async {
         final updated = await api.retry(job.id);
         _replace(updated);
@@ -431,6 +500,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Owner edits a pending request (see PrintApi.edit for keys).
   Future<PrintJob> edit(PrintJob job, Map<String, dynamic> changes) => _withBusy(job.id, (api) async {
         final updated = await api.edit(job.id, changes);
+        _replace(updated);
+        return updated;
+      });
+
+  Future<PrintJob> complete(PrintJob job) => _withBusy(job.id, (api) async {
+        final updated = await api.complete(job.id);
         _replace(updated);
         return updated;
       });
@@ -475,10 +550,17 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         jobs = jobs.where((j) => j.id != job.id).toList();
       });
 
-  Future<Uint8List> fetchPreview(PrintJob job) {
+  /// One page (10 jobs) of Done or Issues history from the server.
+  Future<HistoryPage> fetchHistory(HistoryFilter filter, int page) {
     final api = _api;
     if (api == null) return Future.error(const ApiException(0, 'Not connected'));
-    return api.preview(job.id);
+    return api.history(filter == HistoryFilter.done ? 'done' : 'issues', page: page, pageSize: 10);
+  }
+
+  Future<Uint8List> fetchPreview(PrintJob job, {bool asPrinted = false}) {
+    final api = _api;
+    if (api == null) return Future.error(const ApiException(0, 'Not connected'));
+    return api.preview(job.id, asPrinted: asPrinted);
   }
 
   Future<String?> loadPrinters() async {
