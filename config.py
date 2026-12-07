@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # Resolve every path from this file, so the server works no matter which
 # folder it is started from (VS Code Run button, another terminal, etc.).
@@ -50,6 +50,18 @@ FLIP_SETTLE_SECONDS = _int_env("FLIP_SETTLE_SECONDS", 8)
 API_HOST = "127.0.0.1"
 API_PORT = 8000
 RUN_EMBEDDED_WORKER = True
+
+
+def ui_theme() -> str:
+    """Customer page theme ("light" or "dark"), set from the controller.
+
+    Read from .env on every call, so a change applies without a restart.
+    """
+    try:
+        value = (dotenv_values(BASE_DIR / ".env").get("UI_THEME") or "light").strip().lower()
+    except Exception:
+        value = "light"
+    return "dark" if value == "dark" else "light"
 
 
 def ensure_runtime_dirs() -> None:

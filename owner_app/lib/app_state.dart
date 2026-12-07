@@ -7,6 +7,7 @@ import 'package:local_auth/local_auth.dart';
 
 import 'api/print_api.dart';
 import 'models/print_job.dart';
+import 'notifications.dart';
 import 'utils/format.dart';
 
 enum AppPhase { loading, setup, locked, unlocked }
@@ -17,12 +18,14 @@ enum HistoryFilter { active, done, issues }
 
 /// Single source of truth for connection, jobs, polling and settings.
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState({FlutterSecureStorage? storage, LocalAuthentication? auth})
+  AppState({FlutterSecureStorage? storage, LocalAuthentication? auth, RequestNotifier? notifier})
       : _storage = storage ?? FlutterSecureStorage(),
-        _auth = auth ?? LocalAuthentication();
+        _auth = auth ?? LocalAuthentication(),
+        _notifier = notifier ?? RequestNotifier();
 
   final FlutterSecureStorage _storage;
   final LocalAuthentication _auth;
+  final RequestNotifier _notifier;
 
   static const _kUrl = 'base_url';
   static const _kPin = 'print_pin';
@@ -31,11 +34,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   static const _kThreshold = 'approval_threshold';
   static const _kDryRunReminders = 'dry_run_reminders';
   static const _kPrinter = 'preferred_printer';
+  static const _kNotifications = 'request_notifications';
 
   static const relockAfter = Duration(minutes: 5);
   static const activePoll = Duration(seconds: 3);
   static const idlePoll = Duration(seconds: 10);
   static const healthPoll = Duration(seconds: 30);
+  /// How often to check for new requests while the app is in the background
+  /// (only when notifications are on).
+  static const backgroundPoll = Duration(seconds: 15);
 
   // ---- connection ----
   AppPhase phase = AppPhase.loading;
@@ -69,6 +76,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   int approvalThreshold = 20;
   bool dryRunReminders = true;
   String preferredPrinter = 'default';
+  bool notificationsEnabled = false;
 
   final _newRequests = StreamController<int>.broadcast();
 
@@ -82,6 +90,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Set<int>? _knownFlipIds;
 
   Timer? _pollTimer;
+  Timer? _backgroundTimer;
   Timer? _healthTimer;
   bool _refreshing = false;
   bool _foreground = true;
@@ -160,6 +169,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     approvalThreshold = int.tryParse(values[_kThreshold] ?? '') ?? 20;
     dryRunReminders = values[_kDryRunReminders] != 'false';
     preferredPrinter = values[_kPrinter] ?? 'default';
+    notificationsEnabled = values[_kNotifications] == 'true';
     biometricsAvailable = await _checkBiometrics();
 
     if (!hasSavedConnection) {
@@ -172,7 +182,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<Map<String, String?>> _readAll() async {
-    final keys = [_kUrl, _kPin, _kBiometrics, _kBiometricPrompted, _kThreshold, _kDryRunReminders, _kPrinter];
+    final keys = [_kUrl, _kPin, _kBiometrics, _kBiometricPrompted, _kThreshold, _kDryRunReminders, _kPrinter, _kNotifications];
     final result = <String, String?>{};
     for (final key in keys) {
       try {
@@ -222,6 +232,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void _setPhase(AppPhase next) {
     phase = next;
     notifyListeners();
+    _syncWatching();
   }
 
   /// First-time connect, or re-entering a PIN on the lock screen.
@@ -327,8 +338,46 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void _stopPolling() {
     _pollTimer?.cancel();
     _healthTimer?.cancel();
+    _backgroundTimer?.cancel();
     _pollTimer = null;
     _healthTimer = null;
+    _backgroundTimer = null;
+  }
+
+  // ------------------------------------------------------------ notifications
+  /// Keeps the silent "watching" notice (Android) in step with the setting:
+  /// on while unlocked with notifications on, off otherwise.
+  void _syncWatching() {
+    if (notificationsEnabled && phase == AppPhase.unlocked) {
+      if (_foreground) unawaited(_notifier.startWatching());
+    } else {
+      _backgroundTimer?.cancel();
+      _backgroundTimer = null;
+      unawaited(_notifier.stopWatching());
+    }
+  }
+
+  /// While in the background, keep checking for new requests so they can be
+  /// shown as phone notifications.
+  void _startBackgroundWatch() {
+    if (!notificationsEnabled || phase != AppPhase.unlocked) return;
+    _backgroundTimer?.cancel();
+    _backgroundTimer = Timer.periodic(backgroundPoll, (_) => refresh());
+  }
+
+  void _notifyNewRequests(Set<int> ids) {
+    final groups = <String, List<PrintJob>>{};
+    for (final job in jobs.where((j) => ids.contains(j.id))) {
+      groups.putIfAbsent(job.requestCode, () => []).add(job);
+    }
+    if (groups.isEmpty) return;
+    final lines = <String>[];
+    for (final files in groups.values) {
+      final first = files.first;
+      final who = [first.customerName, first.customerRoom].where((s) => s.trim().isNotEmpty).join(' · ');
+      lines.add('$who · ${files.length} ${files.length == 1 ? 'file' : 'files'}');
+    }
+    unawaited(_notifier.showNewRequests(count: groups.length, detail: lines.join('\n')));
   }
 
   void _schedule() {
@@ -367,6 +416,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       for (final job in jobs) {
         if (flipIds.contains(job.id) && (knownFlips == null || !knownFlips.contains(job.id))) {
           _flipNeeded.add(job);
+          if (notificationsEnabled && !_foreground && job.customerName != 'Calibration test') {
+            unawaited(_notifier.showFlipNeeded(job.customerName));
+          }
         }
       }
       _knownFlipIds = flipIds;
@@ -379,8 +431,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final pendingIds = pendingJobs.map((j) => j.id).toSet();
       final known = _knownPendingIds;
       if (known != null) {
-        final fresh = pendingIds.difference(known).length;
-        if (fresh > 0) _newRequests.add(fresh);
+        final freshIds = pendingIds.difference(known);
+        if (freshIds.isNotEmpty) {
+          _newRequests.add(freshIds.length);
+          if (notificationsEnabled && !_foreground) _notifyNewRequests(freshIds);
+        }
       }
       _knownPendingIds = pendingIds;
     } on ApiException catch (e) {
@@ -410,11 +465,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         lock();
       } else {
         _startPolling();
+        _syncWatching();
       }
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       if (_foreground) _backgroundedAt = DateTime.now();
       _foreground = false;
       _stopPolling();
+      _startBackgroundWatch();
     }
   }
 
@@ -610,6 +667,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     await _write(_kDryRunReminders, '$value');
   }
 
+  /// Turns phone notifications for new requests on or off.
+  /// Returns false if the phone did not allow notifications.
+  Future<bool> setNotificationsEnabled(bool value) async {
+    if (value) {
+      final allowed = await _notifier.requestPermission();
+      if (!allowed) return false;
+    }
+    notificationsEnabled = value;
+    notifyListeners();
+    await _write(_kNotifications, '$value');
+    _syncWatching();
+    return true;
+  }
+
   Future<void> setPreferredPrinter(String value) async {
     preferredPrinter = value;
     notifyListeners();
@@ -620,6 +691,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
+    unawaited(_notifier.stopWatching());
     _newRequests.close();
     _flipNeeded.close();
     super.dispose();

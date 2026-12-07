@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-ui data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,25 +27,29 @@
     .button:disabled{cursor:not-allowed}
     .meta-line{margin:12px 0 0;font-size:11px;color:#8b979f}
     .divider{height:1px;background:var(--line);margin:20px 0}
+    #theme-row{margin-top:18px}
+    .theme-icon{font-size:15px;margin-right:4px}
     .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:14px}
     .toggle-row strong{display:block;font-size:14px}
     .toggle-row small{display:block;margin-top:3px;font-size:12px;color:var(--muted);line-height:1.4}
-    .switch{position:relative;flex:none;width:54px;height:32px;border:0;border-radius:16px;background:#cfd8dd;cursor:pointer;transition:background .15s}
+    .switch{position:relative;flex:none;width:54px;height:32px;border:0;border-radius:16px;background:var(--raised-2);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;transition:background .15s}
     .switch::after{content:'';position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #192f3c33;transition:transform .15s}
-    .switch[aria-checked=true]{background:var(--amber)}
+    .switch[aria-checked=true]{background:var(--amber);box-shadow:none}
+    .switch.theme-switch[aria-checked=true]{background:var(--teal)}
     .switch[aria-checked=true]::after{transform:translateX(22px)}
     .switch:disabled{opacity:.55;cursor:wait}
-    .dry-callout{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--amber-bg);color:var(--amber);font-size:12px;font-weight:600}
+    .dry-callout{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--amber-bg);color:var(--amber-ink);font-size:12px;font-weight:600}
     .link-box{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--teal-soft);min-height:52px}
     .link-box .link-text{flex:1;min-width:0;margin:0;font-size:13px;font-weight:700;color:var(--teal-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .link-box .link-text.empty{color:var(--muted);font-weight:500;font-family:inherit;letter-spacing:0}
-    .copy-icon{flex:none;width:40px;height:40px;border:0;border-radius:11px;background:#fff;color:var(--teal-dark);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px #192f3c14}
-    .copy-icon:hover{background:#f3fbfa}
+    .copy-icon{flex:none;width:40px;height:40px;border:0;border-radius:11px;background:var(--paper);color:var(--teal-dark);display:grid;place-items:center;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.06)}
+    .copy-icon:hover{background:var(--raised)}
     .copy-icon:disabled{opacity:.45;cursor:not-allowed}
     .copy-icon svg{width:18px;height:18px}
-    .copy-icon.done{background:var(--teal);color:#fff}
-    .msg-area{display:block;width:100%;min-height:440px;resize:vertical;border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfd;color:var(--ink);font:13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;outline:none}
-    .msg-area:focus{border-color:var(--teal);box-shadow:0 0 0 3px #087e781b}
+    .copy-icon.done{background:var(--teal);color:#fff;box-shadow:none}
+    html[data-theme=dark] .copy-icon.done{color:#0d1218}
+    .msg-area{display:block;width:100%;min-height:440px;resize:vertical;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--field);color:var(--ink);font:13px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;outline:none}
+    .msg-area:focus{border-color:var(--teal);box-shadow:0 0 0 4px var(--ring)}
     .msg-actions{display:flex;align-items:center;gap:10px;margin-top:12px}
     .msg-actions .button{display:flex;align-items:center;gap:8px}
     .msg-actions .muted{font-size:11px;margin-left:auto;text-align:right}
@@ -54,7 +58,7 @@
     .log-card summary::-webkit-details-marker{display:none}
     .log-card summary::after{content:'Show';font-size:12px;color:var(--teal-dark)}
     .log-card[open] summary::after{content:'Hide'}
-    .log-box{margin:14px 0 0;max-height:260px;overflow:auto;padding:12px;border-radius:12px;background:#17242e;color:#cfe0e6;font-size:11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+    .log-box{margin:14px 0 0;max-height:260px;overflow:auto;padding:12px;border-radius:12px;background:#0d151c;box-shadow:inset 0 0 0 1px var(--line);color:#cfe0e6;font-size:11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
   </style>
 </head>
 <body>
@@ -85,6 +89,11 @@
           <button id="dry-switch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Dry run"></button>
         </div>
         <p id="dry-callout" class="dry-callout" hidden>Dry run is ON. Customers' files will not be printed.</p>
+
+        <div class="toggle-row" id="theme-row">
+          <div><strong><span class="theme-icon" aria-hidden="true">☾</span>Dark mode</strong><small>Changes the look of the customer page and this controller. Open customer pages switch within about 20 seconds.</small></div>
+          <button id="theme-switch" class="switch theme-switch" type="button" role="switch" aria-checked="false" aria-label="Dark mode"></button>
+        </div>
 
         <div class="divider"></div>
 
@@ -125,7 +134,7 @@
     const els = {
       pill: $('state-pill'), label: $('state-label'), title: $('server-title'), detail: $('state-detail'),
       start: $('start-btn'), stop: $('stop-btn'), meta: $('meta-line'), dry: $('dry-switch'),
-      dryCallout: $('dry-callout'), link: $('link-text'), copyLink: $('copy-link'),
+      dryCallout: $('dry-callout'), theme: $('theme-switch'), link: $('link-text'), copyLink: $('copy-link'),
       msg: $('msg-area'), copyMsg: $('copy-msg'), copyMsgIcon: $('copy-msg-icon'), log: $('log-box'), toast: $('toast'),
     };
     els.copyLink.innerHTML = COPY_SVG;
@@ -144,6 +153,16 @@
       els.toast.hidden = false;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
+    }
+
+    function applyTheme(theme) {
+      const root = document.documentElement;
+      const next = theme === 'dark' ? 'dark' : 'light';
+      if (root.dataset.theme === next) return;
+      root.classList.add('theme-anim');
+      setTimeout(() => root.classList.remove('theme-anim'), 400);
+      root.dataset.theme = next;
+      document.querySelector('meta[name=theme-color]').content = next === 'dark' ? '#0b0f14' : '#f3f6f8';
     }
 
     function since(ts) {
@@ -179,6 +198,10 @@
       els.dry.setAttribute('aria-checked', String(s.dry_run));
       els.dry.disabled = s.busy;
       els.dryCallout.hidden = !s.dry_run;
+
+      const dark = s.theme === 'dark';
+      els.theme.setAttribute('aria-checked', String(dark));
+      applyTheme(s.theme);
 
       if (s.tunnel_url) {
         els.link.textContent = s.tunnel_url;
@@ -247,6 +270,12 @@
       const on = !(state && state.dry_run);
       post('/api/dry-run', { on });
       toast(on ? 'Dry run ON: nothing will print.' : 'Dry run OFF: jobs will print for real.');
+    });
+    els.theme.addEventListener('click', () => {
+      const dark = !(state && state.theme === 'dark');
+      applyTheme(dark ? 'dark' : 'light');
+      post('/api/theme', { dark });
+      toast(dark ? 'Dark mode on for customers.' : 'Light mode on for customers.');
     });
     els.copyLink.addEventListener('click', () => state && state.tunnel_url && copy(state.tunnel_url, els.copyLink, 'Link copied'));
     const copyMessage = (btn) => copy(els.msg.value, btn, 'Message copied. Paste it in WhatsApp.');

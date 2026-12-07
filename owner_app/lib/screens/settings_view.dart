@@ -23,6 +23,14 @@ class _SettingsViewState extends State<SettingsView> {
   /// Slider position while dragging; saved once when the drag ends.
   double? _thresholdDraft;
 
+  Future<void> _setNotifications(bool value) async {
+    final ok = await AppScope.read(context).setNotificationsEnabled(value);
+    if (!mounted || ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Notifications are blocked. Allow them for PrintNow Owner in your phone settings, then try again.'),
+    ));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -223,6 +231,20 @@ class _SettingsViewState extends State<SettingsView> {
                 onChanged: state.setDryRunReminders,
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _SectionTitle('Notifications'),
+        Card(
+          child: SwitchListTile(
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: const Text('New request notifications'),
+            subtitle: Text(state.notificationsEnabled
+                ? 'You get a phone notification when a customer sends files, even with the app in the background. '
+                    'A silent "watching" notice stays while the app is running.'
+                : 'Get a phone notification when a customer sends files.'),
+            value: state.notificationsEnabled,
+            onChanged: _setNotifications,
           ),
         ),
         const SizedBox(height: 20),
