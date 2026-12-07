@@ -541,6 +541,13 @@ def cancel_request(tracking_code: str, request: Request) -> dict:
     return _batch_view(db.get_batch_jobs(tracking_code))
 
 
+@app.get("/api/theme")
+def theme(response: Response) -> dict:
+    """Light or dark look for the customer page (switched from the controller)."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"theme": config.ui_theme()}
+
+
 @app.get("/api/settings/public")
 def public_settings() -> dict:
     """What the customer page needs to know (no calibration details)."""
@@ -549,6 +556,7 @@ def public_settings() -> dict:
         "duplex_enabled": db.get_settings()["duplex_enabled"] == "true",
         "max_files": config.MAX_FILES_PER_REQUEST,
         "pricing": pricing.public_rates(),
+        "theme": config.ui_theme(),
     }
 
 

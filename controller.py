@@ -77,6 +77,10 @@ def dry_run_enabled() -> bool:
     return read_env().get("DRY_RUN", "true").lower() == "true"
 
 
+def ui_theme() -> str:
+    return "dark" if read_env().get("UI_THEME", "light").lower() == "dark" else "light"
+
+
 # ------------------------------------------------------------ child processes
 class JobObject:
     """Windows job object: children are killed if the controller dies."""
@@ -331,6 +335,11 @@ class Controller:
         finally:
             self.busy = False
 
+    def set_theme(self, dark: bool) -> None:
+        # The print server reads UI_THEME on every request: no restart needed.
+        set_env_value("UI_THEME", "dark" if dark else "light")
+        self.add_log("controller", f"Customer page theme: {'dark' if dark else 'light'}.")
+
     def _fail(self, message: str) -> None:
         self.add_log("controller", message)
         with self.lock:
@@ -361,6 +370,7 @@ class Controller:
             "busy": self.busy,
             "tunnel_url": self.tunnel_url,
             "dry_run": dry_run_enabled(),
+            "theme": ui_theme(),
             "version": self.version,
             "started_at": self.started_at,
             "message": self.message_text(),
@@ -393,7 +403,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path in ("/", "/index.html"):
-            self._send(200, PAGE_PATH.read_bytes(), "text/html; charset=utf-8")
+            page = PAGE_PATH.read_text(encoding="utf-8").replace('data-theme="light"', f'data-theme="{ui_theme()}"', 1)
+            self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
         elif self.path == "/styles.css":
             self._send(200, STYLES_PATH.read_bytes(), "text/css; charset=utf-8")
         elif self.path == "/api/state":
@@ -416,6 +427,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/start": lambda: CONTROLLER.start(),
             "/api/stop": lambda: CONTROLLER.stop(),
             "/api/dry-run": lambda: CONTROLLER.set_dry_run(bool(body.get("on"))),
+            "/api/theme": lambda: CONTROLLER.set_theme(bool(body.get("dark"))),
         }
         action = actions.get(self.path)
         if action is None:

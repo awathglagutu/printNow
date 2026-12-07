@@ -767,6 +767,31 @@
     refreshRecent();
   });
 
+  // ---------- theme (light / dark, switched from the owner's controller) ----------
+  const THEME_KEY = 'printnow-theme';
+  function applyTheme(theme, animate = true) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    const root = document.documentElement;
+    if (root.dataset.theme === next) return;
+    if (animate) {
+      root.classList.add('theme-anim');
+      setTimeout(() => root.classList.remove('theme-anim'), 400);
+    }
+    root.dataset.theme = next;
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.content = next === 'dark' ? '#0b0f14' : '#f3f6f8';
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+  }
+  async function syncTheme() {
+    try {
+      const response = await fetch('/api/theme', { cache: 'no-store' });
+      if (response.ok) applyTheme((await response.json()).theme);
+    } catch { /* keep the current look */ }
+  }
+  syncTheme();
+  setInterval(() => { if (!document.hidden) syncTheme(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTheme(); });
+
   try {
     $('#customer-name').value = localStorage.getItem(NAME_KEY) || '';
     $('#customer-room').value = localStorage.getItem(ROOM_KEY) || '';
