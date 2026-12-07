@@ -6,6 +6,7 @@ import '../models/print_job.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import 'job_actions.dart';
+import 'sheet_padding.dart';
 
 final _rangePattern = RegExp(r'^\d+(-\d+)?(,\d+(-\d+)?)*$');
 
@@ -38,6 +39,7 @@ class _EditJobSheetState extends State<_EditJobSheet> {
   late String _color = widget.job.isColor ? 'color' : 'monochrome';
   late Duplex _duplex = widget.job.duplex;
   late String _paper = widget.job.paperSize;
+  late int _perSheet = widget.job.pagesPerSheet;
   late final TextEditingController _range = TextEditingController(text: widget.job.pageRange);
   late final TextEditingController _message = TextEditingController(text: widget.job.ownerMessage);
   bool _saving = false;
@@ -62,6 +64,7 @@ class _EditJobSheetState extends State<_EditJobSheet> {
         pageRange: _rangeValid ? _normalizedRange : 'all',
         copies: _copies,
         duplex: _duplex.isDouble,
+        pagesPerSheet: _perSheet,
       );
 
   Future<void> _save({required bool approve}) async {
@@ -81,6 +84,7 @@ class _EditJobSheetState extends State<_EditJobSheet> {
         'copies': _copies,
         'color_mode': _color,
         'duplex': _duplex.wire,
+        'pages_per_sheet': _perSheet,
         'paper_size': _paper,
         'page_range': _normalizedRange,
         'owner_message': _message.text.trim(),
@@ -116,7 +120,7 @@ class _EditJobSheetState extends State<_EditJobSheet> {
         );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: sheetPadding(context),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -163,15 +167,34 @@ class _EditJobSheetState extends State<_EditJobSheet> {
               onSelectionChanged: (v) => setState(() => _color = v.first),
             ),
             label('Sides'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Double-sided flips on the paper\'s long or short edge. With 2 per sheet or slides, '
+                'a book-style flip is the short edge.',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
             SegmentedButton<Duplex>(
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: Duplex.simplex, label: Text('Single')),
-                ButtonSegment(value: Duplex.long, label: Text('Double')),
+                ButtonSegment(value: Duplex.long, label: Text('Long edge')),
                 ButtonSegment(value: Duplex.short, label: Text('Short edge')),
               ],
               selected: {_duplex},
               onSelectionChanged: (v) => setState(() => _duplex = v.first),
+            ),
+            label('Pages per sheet'),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 1, label: Text('1'), icon: Icon(Icons.crop_portrait)),
+                ButtonSegment(value: 2, label: Text('2'), icon: Icon(Icons.view_column_outlined)),
+                ButtonSegment(value: 4, label: Text('4'), icon: Icon(Icons.grid_view)),
+              ],
+              selected: {_perSheet},
+              onSelectionChanged: (v) => setState(() => _perSheet = v.first),
             ),
             label('Paper'),
             SegmentedButton<String>(

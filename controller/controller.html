@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6f8">
+  <link rel="stylesheet" href="/styles.css">
+  <title>PrintNow · Controller</title>
+  <style>
+    .shell.wide{width:min(100% - 32px,940px)}
+    .ctl-grid{display:grid;gap:15px;grid-template-columns:minmax(0,1fr)}
+    @media(min-width:820px){.ctl-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}}
+    .ctl-grid .section-card{margin:0}
+    .state-pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:7px 13px;font-size:12px;font-weight:800;letter-spacing:.04em;background:var(--slate-bg);color:var(--slate)}
+    .state-pill .server-dot{background:#94a3b8;box-shadow:0 0 0 3px #94a3b81f}
+    .state-pill[data-state=running]{background:var(--green-bg);color:var(--green)}
+    .state-pill[data-state=running] .server-dot{background:#2f9b72;box-shadow:0 0 0 3px #2f9b7226;animation:pulse 1.6s ease-in-out infinite}
+    .state-pill[data-state=starting],.state-pill[data-state=stopping]{background:var(--blue-bg);color:var(--blue)}
+    .state-pill[data-state=starting] .server-dot,.state-pill[data-state=stopping] .server-dot{background:var(--blue);animation:pulse 1s ease-in-out infinite}
+    .state-pill[data-state=error]{background:var(--red-bg);color:var(--red)}
+    .state-pill[data-state=error] .server-dot{background:var(--red)}
+    @keyframes pulse{50%{opacity:.45}}
+    .state-detail{margin:12px 0 0;font-size:13px;color:var(--muted);line-height:1.45;min-height:19px}
+    .state-detail.error{padding:11px 13px;border-radius:12px;background:var(--red-bg);color:var(--red)}
+    .power-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+    .power-row .button{min-height:52px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px}
+    .button:disabled{cursor:not-allowed}
+    .meta-line{margin:12px 0 0;font-size:11px;color:#8b979f}
+    .divider{height:1px;background:var(--line);margin:20px 0}
+    .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+    .toggle-row strong{display:block;font-size:14px}
+    .toggle-row small{display:block;margin-top:3px;font-size:12px;color:var(--muted);line-height:1.4}
+    .switch{position:relative;flex:none;width:54px;height:32px;border:0;border-radius:16px;background:#cfd8dd;cursor:pointer;transition:background .15s}
+    .switch::after{content:'';position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #192f3c33;transition:transform .15s}
+    .switch[aria-checked=true]{background:var(--amber)}
+    .switch[aria-checked=true]::after{transform:translateX(22px)}
+    .switch:disabled{opacity:.55;cursor:wait}
+    .dry-callout{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--amber-bg);color:var(--amber);font-size:12px;font-weight:600}
+    .link-box{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--teal-soft);min-height:52px}
+    .link-box .link-text{flex:1;min-width:0;margin:0;font-size:13px;font-weight:700;color:var(--teal-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .link-box .link-text.empty{color:var(--muted);font-weight:500;font-family:inherit;letter-spacing:0}
+    .copy-icon{flex:none;width:40px;height:40px;border:0;border-radius:11px;background:#fff;color:var(--teal-dark);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px #192f3c14}
+    .copy-icon:hover{background:#f3fbfa}
+    .copy-icon:disabled{opacity:.45;cursor:not-allowed}
+    .copy-icon svg{width:18px;height:18px}
+    .copy-icon.done{background:var(--teal);color:#fff}
+    .msg-area{display:block;width:100%;min-height:440px;resize:vertical;border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfd;color:var(--ink);font:13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;outline:none}
+    .msg-area:focus{border-color:var(--teal);box-shadow:0 0 0 3px #087e781b}
+    .msg-actions{display:flex;align-items:center;gap:10px;margin-top:12px}
+    .msg-actions .button{display:flex;align-items:center;gap:8px}
+    .msg-actions .muted{font-size:11px;margin-left:auto;text-align:right}
+    .log-card{margin-top:15px}
+    .log-card summary{cursor:pointer;font-weight:700;font-size:13px;list-style:none;display:flex;align-items:center;justify-content:space-between}
+    .log-card summary::-webkit-details-marker{display:none}
+    .log-card summary::after{content:'Show';font-size:12px;color:var(--teal-dark)}
+    .log-card[open] summary::after{content:'Hide'}
+    .log-box{margin:14px 0 0;max-height:260px;overflow:auto;padding:12px;border-radius:12px;background:#17242e;color:#cfe0e6;font-size:11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+  </style>
+</head>
+<body>
+  <main class="shell wide">
+    <header class="topbar">
+      <div class="brand-lockup"><div class="brand-mark small" aria-hidden="true">P</div><div><p class="eyebrow">OWNER CONTROLLER</p><h1>PrintNow</h1></div></div>
+      <span id="state-pill" class="state-pill" data-state="stopped"><span class="server-dot"></span><span id="state-label">STOPPED</span></span>
+    </header>
+
+    <div class="ctl-grid">
+      <!-- Left: server controls -->
+      <section class="card section-card">
+        <div class="section-heading">
+          <div><p class="eyebrow">PRINT SERVER</p><h2 id="server-title">Server is off</h2></div>
+          <div class="heading-icon" aria-hidden="true">⏻</div>
+        </div>
+        <p id="state-detail" class="state-detail">Press Start to open the shop.</p>
+        <div class="power-row">
+          <button id="start-btn" class="button button-primary" type="button">▶ Start</button>
+          <button id="stop-btn" class="button button-danger" type="button">■ Stop</button>
+        </div>
+        <p id="meta-line" class="meta-line" hidden></p>
+
+        <div class="divider"></div>
+
+        <div class="toggle-row">
+          <div><strong>Dry run</strong><small>Simulate printing. Jobs go through every step, but nothing is sent to the printer.</small></div>
+          <button id="dry-switch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Dry run"></button>
+        </div>
+        <p id="dry-callout" class="dry-callout" hidden>Dry run is ON. Customers' files will not be printed.</p>
+
+        <div class="divider"></div>
+
+        <p class="eyebrow">CUSTOMER LINK</p>
+        <div class="link-box">
+          <p id="link-text" class="link-text mono empty">Not running yet</p>
+          <button id="copy-link" class="copy-icon" type="button" aria-label="Copy link" title="Copy link" disabled></button>
+        </div>
+      </section>
+
+      <!-- Right: WhatsApp message -->
+      <section class="card section-card">
+        <div class="section-heading">
+          <div><p class="eyebrow">WHATSAPP MESSAGE</p><h2>Ready to paste</h2></div>
+          <button id="copy-msg-icon" class="copy-icon" type="button" aria-label="Copy message" title="Copy message"></button>
+        </div>
+        <textarea id="msg-area" class="msg-area" spellcheck="false" aria-label="WhatsApp message"></textarea>
+        <div class="msg-actions">
+          <button id="copy-msg" class="button button-primary" type="button">Copy message</button>
+          <span class="muted">Edit wording &amp; prices in<br>mesej_template.txt</span>
+        </div>
+      </section>
+    </div>
+
+    <details class="card section-card log-card">
+      <summary>Activity log</summary>
+      <pre id="log-box" class="log-box">No activity yet.</pre>
+    </details>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script>
+  (() => {
+    const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></svg>';
+    const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      pill: $('state-pill'), label: $('state-label'), title: $('server-title'), detail: $('state-detail'),
+      start: $('start-btn'), stop: $('stop-btn'), meta: $('meta-line'), dry: $('dry-switch'),
+      dryCallout: $('dry-callout'), link: $('link-text'), copyLink: $('copy-link'),
+      msg: $('msg-area'), copyMsg: $('copy-msg'), copyMsgIcon: $('copy-msg-icon'), log: $('log-box'), toast: $('toast'),
+    };
+    els.copyLink.innerHTML = COPY_SVG;
+    els.copyMsgIcon.innerHTML = COPY_SVG;
+
+    const LABELS = { stopped: 'STOPPED', starting: 'STARTING', running: 'RUNNING', stopping: 'STOPPING', error: 'NEEDS ATTENTION' };
+    const TITLES = { stopped: 'Server is off', starting: 'Starting up…', running: 'Shop is open', stopping: 'Shutting down…', error: 'Something went wrong' };
+    let state = null;
+    let lastMessage = '';
+    let msgEdited = false;
+    let toastTimer;
+
+    function toast(text, isError = false) {
+      els.toast.textContent = text;
+      els.toast.classList.toggle('error', isError);
+      els.toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
+    }
+
+    function since(ts) {
+      const mins = Math.floor((Date.now() / 1000 - ts) / 60);
+      if (mins < 1) return 'just now';
+      if (mins < 60) return `${mins} min ago`;
+      const h = Math.floor(mins / 60);
+      return `${h} h ${mins % 60} min ago`;
+    }
+
+    function render(s) {
+      state = s;
+      els.pill.dataset.state = s.state;
+      els.label.textContent = LABELS[s.state] || s.state.toUpperCase();
+      els.title.textContent = TITLES[s.state] || '';
+      const fallback = s.state === 'stopped' ? 'Press Start to open the shop.'
+        : s.state === 'running' ? 'Customers can send files now. Keep this window open.' : '';
+      els.detail.textContent = s.detail || fallback;
+      els.detail.classList.toggle('error', s.state === 'error');
+
+      const active = s.state === 'running' || s.state === 'starting' || s.state === 'stopping';
+      els.start.disabled = s.busy || active;
+      els.stop.disabled = s.busy || !(s.state === 'running');
+      els.start.textContent = s.state === 'error' ? '↻ Try again' : '▶ Start';
+
+      if (s.state === 'running' && s.started_at) {
+        els.meta.hidden = false;
+        els.meta.textContent = `Server version ${s.version || '?'} · started ${since(s.started_at)}`;
+      } else {
+        els.meta.hidden = true;
+      }
+
+      els.dry.setAttribute('aria-checked', String(s.dry_run));
+      els.dry.disabled = s.busy;
+      els.dryCallout.hidden = !s.dry_run;
+
+      if (s.tunnel_url) {
+        els.link.textContent = s.tunnel_url;
+        els.link.classList.remove('empty');
+        els.copyLink.disabled = false;
+      } else {
+        els.link.textContent = s.state === 'running' || s.state === 'starting' ? 'Waiting for the link…' : 'Not running yet';
+        els.link.classList.add('empty');
+        els.copyLink.disabled = true;
+      }
+
+      // Refresh the message when it changes (new link), unless you are editing it.
+      if (s.message !== lastMessage && (!msgEdited || document.activeElement !== els.msg)) {
+        els.msg.value = s.message;
+        lastMessage = s.message;
+        msgEdited = false;
+      }
+
+      const atBottom = els.log.scrollTop + els.log.clientHeight >= els.log.scrollHeight - 8;
+      els.log.textContent = s.log.length ? s.log.join('\n') : 'No activity yet.';
+      if (atBottom) els.log.scrollTop = els.log.scrollHeight;
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        render(await res.json());
+      } catch {
+        els.pill.dataset.state = 'error';
+        els.label.textContent = 'CONTROLLER CLOSED';
+        els.detail.textContent = 'The controller is not running. Open controller.bat again.';
+        els.detail.classList.add('error');
+        els.start.disabled = els.stop.disabled = els.dry.disabled = true;
+      }
+    }
+
+    async function post(path, body) {
+      try {
+        const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+        render(await res.json());
+      } catch {
+        toast('Could not reach the controller.', true);
+      }
+    }
+
+    async function copy(text, button, okText) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove();
+      }
+      toast(okText);
+      if (button.classList.contains('copy-icon')) {
+        button.innerHTML = CHECK_SVG; button.classList.add('done');
+        setTimeout(() => { button.innerHTML = COPY_SVG; button.classList.remove('done'); }, 1400);
+      }
+    }
+
+    els.start.addEventListener('click', () => post('/api/start'));
+    els.stop.addEventListener('click', () => {
+      if (confirm('Stop the print server? Customers will not be able to send files, and the link will change next time.')) post('/api/stop');
+    });
+    els.dry.addEventListener('click', () => {
+      const on = !(state && state.dry_run);
+      post('/api/dry-run', { on });
+      toast(on ? 'Dry run ON: nothing will print.' : 'Dry run OFF: jobs will print for real.');
+    });
+    els.copyLink.addEventListener('click', () => state && state.tunnel_url && copy(state.tunnel_url, els.copyLink, 'Link copied'));
+    const copyMessage = (btn) => copy(els.msg.value, btn, 'Message copied. Paste it in WhatsApp.');
+    els.copyMsg.addEventListener('click', () => copyMessage(els.copyMsg));
+    els.copyMsgIcon.addEventListener('click', () => copyMessage(els.copyMsgIcon));
+    els.msg.addEventListener('input', () => { msgEdited = true; });
+
+    refresh();
+    setInterval(refresh, 1500);
+  })();
+  </script>
+</body>
+</html>

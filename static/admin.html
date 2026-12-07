@@ -78,7 +78,7 @@
         <div id="history-list" class="job-list" aria-live="polite"></div>
       </section>
       <section id="setup-panel" class="card section-card" role="tabpanel" aria-labelledby="tab-setup" hidden>
-        <label class="switch-row"><input id="set-duplex-enabled" type="checkbox"> <span><strong>Offer double-sided to customers</strong><small>Turn off on busy days; existing requests are not affected.</small></span></label>
+        <label class="switch-row"><input id="set-duplex-enabled" type="checkbox"> <span><strong>Offer double-sided to customers</strong><small>When off, customers see it greyed out and files print on one side. Requests already sent are not affected.</small></span></label>
         <h3 class="setup-heading">Calibrate your printer</h3>
         <ol class="setup-steps">
           <li>Load at least 2 sheets of paper and tap <strong>Print calibration test</strong>.</li>
@@ -128,6 +128,8 @@
         <label>Color<select id="edit-color" class="text-input"><option value="color">Color</option><option value="monochrome">B&amp;W</option></select></label>
         <label>Sides<select id="edit-sides" class="text-input"><option value="simplex">Single-sided</option><option value="long">Double · long edge</option><option value="short">Double · short edge</option></select></label>
         <label>Paper<select id="edit-paper" class="text-input"><option>A4</option><option>Letter</option></select></label>
+        <label>Pages per sheet<select id="edit-nup" class="text-input"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+        <label>Sheets<output id="edit-sheets" class="text-input edit-sheets">—</output></label>
       </div>
       <label class="text-field" for="edit-range">Pages</label>
       <input id="edit-range" class="text-input" type="text" placeholder="all or 1-3,5">
@@ -141,7 +143,40 @@
     </form>
   </dialog>
 
+  <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="pv-title">
+    <div class="pv-dialog-head">
+      <div class="pv-dialog-title">
+        <p class="eyebrow">PRINT PREVIEW</p>
+        <h2 id="pv-title">Preview</h2>
+        <p id="pv-file" class="muted small-text"></p>
+      </div>
+      <button id="pv-close" class="icon-button" type="button" aria-label="Close preview">✕</button>
+    </div>
+    <div class="pv-dialog-summary">
+      <div id="pv-pager" class="pv-pager" hidden>
+        <button id="pv-prev" class="button button-quiet small-button" type="button">‹ Previous file</button>
+        <span id="pv-position" class="file-position">File 1 of 1</span>
+        <button id="pv-next" class="button button-quiet small-button" type="button">Next file ›</button>
+      </div>
+      <strong id="pv-total">Total: — sheets of paper</strong>
+      <div id="pv-chips" class="chip-row"></div>
+    </div>
+    <div class="pv-dialog-body">
+      <p id="pv-status" class="empty-state">Loading preview…</p>
+      <div id="pv-grid" class="pv-grid pv-grid-large"></div>
+      <button id="pv-more" type="button" class="button button-quiet full-width small-button" hidden>Show all sheets</button>
+    </div>
+    <div class="pv-dialog-actions">
+      <button id="pv-open" class="button button-quiet small-button" type="button">Open original PDF</button>
+      <span class="pv-spacer"></span>
+      <button id="pv-edit" class="button button-quiet" type="button">Edit</button>
+      <button id="pv-reject" class="button button-quiet pv-reject" type="button">Reject file</button>
+      <button id="pv-approve" class="button button-primary" type="button">Approve file</button>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/print-preview.js" defer></script>
   <script src="/admin.js" defer></script>
 </body>
 </html>

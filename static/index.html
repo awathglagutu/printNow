@@ -43,14 +43,12 @@
         <li data-step="pending_approval"><span class="step-dot"></span><div><strong>Waiting for owner approval</strong><small>The shop will check your file shortly.</small></div></li>
         <li data-step="queued"><span class="step-dot"></span><div><strong>Approved &amp; queued</strong><small>Your file is next in line.</small></div></li>
         <li data-step="printing"><span class="step-dot"></span><div><strong>Printing</strong><small>Hot off the press.</small></div></li>
-        <li data-step="done"><span class="step-dot"></span><div><strong>Ready for collection</strong><small>Your prints are done.</small></div></li>
+        <li data-step="final_check"><span class="step-dot"></span><div><strong>Final check</strong><small>We're checking every page before it goes out.</small></div></li>
+        <li data-step="done"><span class="step-dot"></span><div><strong>Ready · delivering soon</strong><small id="done-step-note">All done. We'll deliver it to you shortly.</small></div></li>
       </ol>
       <div id="tracker-problem" class="problem-box" hidden></div>
-      <div id="tracker-adjusted" class="adjusted-box" hidden>
-        <strong>The shop adjusted your request</strong>
-        <ul id="tracker-adjusted-list"></ul>
-        <p id="tracker-owner-message" hidden></p>
-      </div>
+      <ol id="tracker-items" class="tracker-items" aria-label="Files in this request"></ol>
+      <div class="tracker-total"><span id="tracker-total-label">Total to pay (COD, free delivery)</span><strong id="tracker-total">RM0.00</strong></div>
       <div class="tracker-footer">
         <span id="tracker-updated" class="last-updated"></span>
         <button id="cancel-request" class="text-danger-button" type="button" hidden>Cancel request</button>
@@ -58,40 +56,95 @@
     </section>
 
     <section id="request-card" class="card section-card" aria-labelledby="new-request-title">
-      <div class="section-heading"><div><p class="eyebrow">NEW REQUEST</p><h2 id="new-request-title">Send a file to print</h2></div><span class="heading-icon" aria-hidden="true">＋</span></div>
+      <div class="section-heading"><div><p class="eyebrow">NEW REQUEST</p><h2 id="new-request-title">Send files to print</h2></div><span class="heading-icon" aria-hidden="true">＋</span></div>
       <form id="request-form" novalidate>
         <label class="text-field first" for="customer-name">Your name / reference <span class="req">*</span></label>
         <input id="customer-name" class="text-input" type="text" maxlength="60" autocomplete="name" placeholder="e.g. Aisyah or Order #142" required>
 
+        <label class="text-field" for="customer-room">Room no. &amp; block <span class="req">*</span></label>
+        <input id="customer-room" class="text-input" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Block A 101" required>
+        <p class="field-hint">We deliver your prints here.</p>
+
         <label class="text-field" for="customer-note">Note for the shop <span class="muted">(optional)</span></label>
-        <input id="customer-note" class="text-input" type="text" maxlength="200" placeholder="e.g. Collecting at 5 PM">
+        <input id="customer-note" class="text-input" type="text" maxlength="200" placeholder="e.g. Deliver after 5 PM">
+
+        <div class="files-head">
+          <span class="files-title">Files <span id="file-count" class="files-count">0 of 5</span></span>
+          <button id="add-file" class="button button-quiet small-button" type="button" hidden>＋ Add file</button>
+        </div>
+        <div id="file-tabs" class="file-tabs" role="tablist" aria-label="Files in this request" hidden></div>
 
         <label class="dropzone" id="dropzone" for="file-input">
           <span class="upload-icon" aria-hidden="true">↑</span>
-          <strong id="file-prompt">Choose a file or drop it here</strong>
-          <span class="muted small-text">PDF, JPG or PNG · up to 50 MB</span>
-          <span id="file-details" class="file-details" hidden></span>
+          <strong>Choose files or drop them here</strong>
+          <span class="muted small-text">PDF, Word, JPG or PNG · up to 5 files · 50 MB each</span>
         </label>
-        <input id="file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden>
+        <input id="file-input" type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png" hidden>
+        <input id="replace-input" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png" hidden>
+
+        <div id="file-panel" class="file-panel" role="tabpanel" hidden>
+          <div class="file-card">
+            <span id="file-kind" class="file-kind">PDF</span>
+            <div class="file-card-text"><strong id="file-name">document.pdf</strong><span id="file-meta" class="file-meta"></span></div>
+            <div class="file-card-actions">
+              <button id="replace-file" class="button button-quiet small-button" type="button">Replace</button>
+              <button id="remove-file" class="text-danger-button" type="button">Remove</button>
+            </div>
+          </div>
+          <p id="file-status" class="file-status" hidden></p>
 
         <div class="field-row">
           <label for="copies-input">Copies</label>
           <div class="stepper"><button type="button" id="copies-minus" aria-label="Fewer copies">−</button><input id="copies-input" type="number" min="1" max="50" value="1" inputmode="numeric"><button type="button" id="copies-plus" aria-label="More copies">＋</button></div>
         </div>
-        <fieldset class="option-field"><legend>Color mode</legend><div class="segmented"><button type="button" data-group="color" data-value="color" aria-pressed="true">Color</button><button type="button" data-group="color" data-value="monochrome" aria-pressed="false">B&amp;W / Grayscale</button></div></fieldset>
-        <fieldset class="option-field" id="sides-field"><legend>Sides</legend><div class="segmented"><button type="button" data-group="sides" data-value="simplex" aria-pressed="true">Single-sided</button><button type="button" data-group="sides" data-value="double" aria-pressed="false">Double-sided</button></div>
+        <fieldset class="option-field"><legend>Color mode</legend><div class="segmented"><button type="button" data-group="color" data-value="monochrome" aria-pressed="true">B&amp;W / Grayscale</button><button type="button" data-group="color" data-value="color" aria-pressed="false">Color</button></div></fieldset>
+        <fieldset class="option-field" id="sides-field"><legend>Sides</legend><p id="sides-unavailable" class="sides-unavailable" hidden>Double-sided isn’t available right now, so files print on one side.</p><div class="segmented"><button type="button" data-group="sides" data-value="simplex" aria-pressed="true">Single-sided</button><button type="button" data-group="sides" data-value="double" aria-pressed="false">Double-sided</button></div>
           <div id="flip-options" class="flip-options" hidden>
-            <div class="segmented compact-seg"><button type="button" data-group="flip" data-value="long" aria-pressed="true">Flip on long edge <small>like a book</small></button><button type="button" data-group="flip" data-value="short" aria-pressed="false">Flip on short edge <small>like a notepad</small></button></div>
+            <div class="segmented compact-seg"><button type="button" data-group="flip" data-value="book" aria-pressed="true"><span class="flip-icon flip-book" aria-hidden="true"></span>Like a book <small>for upright pages</small></button><button type="button" data-group="flip" data-value="notepad" aria-pressed="false"><span class="flip-icon flip-notepad" aria-hidden="true"></span>Like a notepad <small>for sideways pages</small></button></div>
+            <div class="flip-help">
+              <p><strong>Not sure which one?</strong></p>
+              <p><strong>Like a book</strong> is for <em>vertical (portrait)</em> pages, such as assignments, notes and reports. You turn the page sideways, like reading a book.</p>
+              <p><strong>Like a notepad</strong> is for <em>horizontal (landscape)</em> pages, such as slides and charts. You flip the page upward, like a notepad or calendar.</p>
+            </div>
+            <p id="flip-edge-note" class="tiny-note flip-edge-note">Prints flipping on the long edge of the paper.</p>
             <p class="tiny-note">Double-sided is done by hand, so it may take a little longer.</p>
           </div>
         </fieldset>
+        <fieldset class="option-field"><legend>Pages per sheet</legend><div class="segmented nup-seg"><button type="button" data-group="nup" data-value="1" aria-pressed="true"><span class="nup-icon nup-1" aria-hidden="true"><i></i></span>1</button><button type="button" data-group="nup" data-value="2" aria-pressed="false"><span class="nup-icon nup-2" aria-hidden="true"><i></i><i></i></span>2</button><button type="button" data-group="nup" data-value="4" aria-pressed="false"><span class="nup-icon nup-4" aria-hidden="true"><i></i><i></i><i></i><i></i></span>4</button></div></fieldset>
         <fieldset class="option-field"><legend>Paper size</legend><div class="segmented"><button type="button" data-group="paper" data-value="A4" aria-pressed="true">A4</button><button type="button" data-group="paper" data-value="Letter" aria-pressed="false">Letter</button></div></fieldset>
         <fieldset class="option-field"><legend>Pages</legend><div class="segmented"><button type="button" data-group="range" data-value="all" aria-pressed="true">All pages</button><button type="button" data-group="range" data-value="custom" aria-pressed="false">Custom range</button></div>
           <input id="page-range" class="text-input range-input" type="text" placeholder="e.g. 1-3, 5" autocomplete="off" hidden>
         </fieldset>
+        <section id="preview-block" class="preview-block" aria-label="Print preview" hidden>
+          <div class="preview-head">
+            <div><p class="eyebrow">PRINT PREVIEW</p><strong id="preview-total">Total: 1 sheet of paper</strong></div>
+            <span id="preview-pages" class="preview-pages"></span>
+          </div>
+          <p id="preview-warning" class="preview-warning" hidden></p>
+          <div id="preview-grid" class="pv-grid"></div>
+          <button id="preview-more" type="button" class="button button-quiet full-width small-button" hidden>Show all sheets</button>
+        </section>
+          <div class="file-pager">
+            <button id="prev-file" class="button button-quiet small-button" type="button">‹ Previous</button>
+            <span id="file-position" class="file-position">File 1 of 1</span>
+            <button id="next-file" class="button button-quiet small-button" type="button">Next ›</button>
+          </div>
+        </div>
+
+        <section id="summary" class="order-summary" aria-labelledby="summary-title" hidden>
+          <div class="summary-head">
+            <p id="summary-title" class="eyebrow">ORDER SUMMARY</p>
+            <button id="price-toggle" class="link-button" type="button" aria-expanded="false">Price list</button>
+          </div>
+          <div id="price-list" class="price-list" hidden></div>
+          <ol id="summary-list" class="summary-list"></ol>
+          <div class="summary-row"><span>Cash on delivery (COD)</span><span id="summary-cod">Free</span></div>
+          <div class="summary-total"><span>Total to pay</span><strong id="summary-total">RM0.00</strong></div>
+          <p id="price-hint" class="price-hint" role="status" hidden><span id="price-hint-text"></span> <button id="price-hint-action" class="link-button" type="button">Switch to B&amp;W</button></p>
+        </section>
         <p id="form-error" class="inline-error" role="alert" hidden></p>
-        <button id="send-button" class="button button-primary full-width send-button" type="submit"><span class="button-spinner" hidden></span><span class="send-label">Send print request</span></button>
-        <p class="tiny-note center">Nothing prints until the shop owner approves your file.</p>
+        <button id="send-button" class="button button-primary full-width send-button" type="submit" disabled><span class="button-spinner" hidden></span><span class="send-label">Add a file to start</span></button>
+        <p class="tiny-note center">Nothing prints until the shop owner approves your files. Pay on delivery.</p>
       </form>
     </section>
 
@@ -102,6 +155,7 @@
     <footer class="footer-note">Files are deleted automatically after printing.</footer>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/print-preview.js" defer></script>
   <script src="/customer.js" defer></script>
 </body>
 </html>

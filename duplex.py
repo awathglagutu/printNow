@@ -18,31 +18,17 @@ from pathlib import Path
 from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
+
+from layout import selected_pages, sides_count
 
 DUPLEX_MODES = ("simplex", "long", "short")
 
 
-def selected_pages(page_range: str, page_count: int) -> list[int]:
-    """Zero-based page indexes for a validated range like '1-3,5' (order kept, no repeats)."""
-    if not page_range or page_range.lower() == "all":
-        return list(range(page_count))
-    pages: list[int] = []
-    seen: set[int] = set()
-    for part in page_range.split(","):
-        start, _, end = part.partition("-")
-        for number in range(int(start), int(end or start) + 1):
-            index = number - 1
-            if 0 <= index < page_count and index not in seen:
-                seen.add(index)
-                pages.append(index)
-    return pages
-
-
-def sheet_count(page_count: int, page_range: str, copies: int, duplex: str) -> int:
+def sheet_count(page_count: int, page_range: str, copies: int, duplex: str, pages_per_sheet: int = 1) -> int:
     """Physical sheets of paper the job will use."""
-    pages = len(selected_pages(page_range, page_count)) or page_count
-    per_copy = math.ceil(pages / 2) if duplex in ("long", "short") else pages
+    sides = sides_count(page_count, page_range, pages_per_sheet)
+    per_copy = math.ceil(sides / 2) if duplex in ("long", "short") else sides
     return per_copy * max(1, copies)
 
 
@@ -62,9 +48,45 @@ def plan_passes(page_range: str, page_count: int, copies: int) -> tuple[list[int
     return fronts, backs
 
 
+def _page_box(page) -> tuple[float, float, float, float]:
+    box = page.mediabox
+    return float(box.left), float(box.bottom), float(box.width), float(box.height)
+
+
+def _add_portrait(writer: PdfWriter, page, turn: int) -> None:
+    """Append `page` as an upright portrait page with no /Rotate flag.
+
+    Landscape pages are turned 90 degrees here, and `turn` (0 or 180) is added on
+    top, by drawing the content rotated. SumatraPDF then has nothing to rotate:
+    it auto-rotates landscape pages itself and, by design, never prints a page
+    upside down. That undid a 180-degree /Rotate flag, which made short-edge and
+    landscape backs come out upside down.
+    """
+    if int(page.get("/Rotate", 0) or 0) % 360:
+        page.transfer_rotation_to_content()
+    left, bottom, width, height = _page_box(page)
+    angle = (turn + (90 if width > height else 0)) % 360
+    out_w, out_h = (height, width) if angle in (90, 270) else (width, height)
+    # Shift that puts the rotated content back into the page area (counter-clockwise angles).
+    shift = {0: (0, 0), 90: (height, 0), 180: (width, height), 270: (0, width)}[angle]
+    sheet = writer.add_blank_page(width=out_w, height=out_h)
+    sheet.merge_transformed_page(
+        page, Transformation().translate(-left, -bottom).rotate(angle).translate(*shift))
+
+
+def _add_blank_portrait(writer: PdfWriter, like_page) -> None:
+    _, _, width, height = _page_box(like_page)
+    writer.add_blank_page(width=min(width, height), height=max(width, height))
+
+
 def build_pass_pdf(source: str, destination: str, *, pass_number: int, page_range: str,
                    copies: int, duplex: str, reverse_backs: bool, rotate_backs: bool) -> int:
-    """Write the PDF for pass 1 (fronts) or pass 2 (backs). Returns its page count."""
+    """Write the PDF for pass 1 (fronts) or pass 2 (backs). Returns its page count.
+
+    Every output page is portrait and unrotated (see _add_portrait), so fronts
+    and backs always reach the paper the same way round. Landscape sheets (for
+    example 2 pages per sheet) are turned the same direction on both passes.
+    """
     if pass_number not in (1, 2):
         raise ValueError("pass_number must be 1 or 2")
     reader = PdfReader(source)
@@ -72,20 +94,19 @@ def build_pass_pdf(source: str, destination: str, *, pass_number: int, page_rang
     writer = PdfWriter()
     if pass_number == 1:
         for index in fronts:
-            writer.add_page(reader.pages[index])
+            _add_portrait(writer, reader.pages[index], 0)
     else:
-        rotate = rotate_backs != (duplex == "short")
+        # Flipping on the short edge needs each back turned 180 degrees compared
+        # with the long-edge flip that calibration measured.
+        turn = 180 if rotate_backs != (duplex == "short") else 0
         order = list(zip(fronts, backs))
         if reverse_backs:
             order.reverse()
         for front_index, back_index in order:
             if back_index is None:
-                box = reader.pages[front_index].mediabox
-                page = writer.add_blank_page(width=float(box.width), height=float(box.height))
+                _add_blank_portrait(writer, reader.pages[front_index])
             else:
-                page = writer.add_page(reader.pages[back_index])
-            if rotate:
-                page.rotate(180)
+                _add_portrait(writer, reader.pages[back_index], turn)
     with open(destination, "wb") as handle:
         writer.write(handle)
     return len(writer.pages)

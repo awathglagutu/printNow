@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/print_job.dart';
 import '../theme.dart';
+import '../utils/format.dart';
 
 class SpecChip extends StatelessWidget {
   const SpecChip({
@@ -61,7 +62,7 @@ class SpecChips extends StatelessWidget {
             ? SpecChip(label: 'COLOR', icon: Icons.palette, foreground: Colors.white, background: tones.violet, bold: true)
             : SpecChip(label: 'B&W', icon: Icons.contrast, foreground: tones.slate, background: tones.soft(tones.slate), bold: true),
         SpecChip(
-          label: '$perCopy pg${perCopy == 1 ? '' : 's'} × ${job.copies} = ${job.totalSheets} sheets',
+          label: '$perCopy pg${perCopy == 1 ? '' : 's'} × ${job.copies} = ${sheetsLabel(job.totalSheets)}',
           icon: Icons.layers_outlined,
           foreground: scheme.onInverseSurface,
           background: scheme.inverseSurface,
@@ -69,13 +70,21 @@ class SpecChips extends StatelessWidget {
         ),
         job.isDouble
             ? SpecChip(
-                label: job.duplex == Duplex.short ? 'DOUBLE · SHORT EDGE' : 'DOUBLE-SIDED',
+                label: job.duplex == Duplex.short ? 'DOUBLE · SHORT EDGE' : 'DOUBLE · LONG EDGE',
                 icon: Icons.flip,
                 foreground: scheme.onPrimary,
                 background: scheme.primary,
                 bold: true,
               )
             : SpecChip(label: 'Single-sided', foreground: scheme.onSurfaceVariant, background: scheme.surfaceContainerHighest),
+        if (job.pagesPerSheet > 1)
+          SpecChip(
+            label: '${job.pagesPerSheet} PER SHEET',
+            icon: job.pagesPerSheet == 4 ? Icons.grid_view : Icons.view_column_outlined,
+            foreground: tones.amber,
+            background: tones.soft(tones.amber),
+            bold: true,
+          ),
         SpecChip(label: job.paperSize, foreground: scheme.onSurfaceVariant, background: scheme.surfaceContainerHighest),
         SpecChip(
           label: 'Pages: ${job.pageRange}',

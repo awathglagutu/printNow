@@ -51,6 +51,7 @@ class Tones {
         JobStatus.queued => amber,
         JobStatus.printing || JobStatus.backsQueued || JobStatus.printingBack => blue,
         JobStatus.awaitingFlip => amber,
+        JobStatus.finalCheck => violet,
         JobStatus.done => emerald,
         JobStatus.failed || JobStatus.rejected => rose,
         JobStatus.unknown => slate,

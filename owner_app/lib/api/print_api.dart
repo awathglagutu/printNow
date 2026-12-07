@@ -22,10 +22,13 @@ class ApiException implements Exception {
 }
 
 class JobsSnapshot {
-  const JobsSnapshot(this.jobs, this.pendingCount, this.settings);
+  const JobsSnapshot(this.jobs, this.pendingCount, this.settings, [this.counts = const {}]);
   final List<PrintJob> jobs;
   final int pendingCount;
   final DuplexSettings? settings;
+
+  /// Number of jobs per status across the whole database.
+  final Map<String, int> counts;
 }
 
 /// Thin client for the PrintNow server. Every owner call sends X-Print-Pin.
@@ -119,7 +122,30 @@ class PrintApi {
         ? body['pending_count'] as int
         : list.where((j) => j.status == JobStatus.pendingApproval).length;
     final settings = body['settings'];
-    return JobsSnapshot(list, pending, settings is Map<String, dynamic> ? DuplexSettings.fromJson(settings) : null);
+    final rawCounts = body['counts'];
+    final counts = <String, int>{
+      if (rawCounts is Map)
+        for (final entry in rawCounts.entries)
+          if (entry.value is int) '${entry.key}': entry.value as int,
+    };
+    return JobsSnapshot(
+        list, pending, settings is Map<String, dynamic> ? DuplexSettings.fromJson(settings) : null, counts);
+  }
+
+  /// One page of finished jobs: [filter] is 'done' or 'issues' (failed + rejected).
+  Future<HistoryPage> history(String filter, {int page = 1, int pageSize = 10}) async {
+    final response = await _send(() => _client.get(
+          _uri('/api/history', {'filter': filter, 'page': '$page', 'page_size': '$pageSize'}),
+          headers: _headers,
+        ));
+    final body = _json(response);
+    int asInt(Object? v, int fallback) => v is int ? v : fallback;
+    return HistoryPage(
+      jobs: (body['jobs'] as List? ?? const []).whereType<Map<String, dynamic>>().map(PrintJob.fromJson).toList(),
+      total: asInt(body['total'], 0),
+      page: asInt(body['page'], 1),
+      pages: asInt(body['pages'], 1),
+    );
   }
 
   Future<PrintJob> _postJob(String path, [Map<String, dynamic>? body]) async {
@@ -140,6 +166,25 @@ class PrintApi {
 
   Future<PrintJob> retry(int id) => _postJob('/api/jobs/$id/retry');
 
+  /// Approve every waiting file of a customer request. Returns how many were approved.
+  Future<int> approveBatch(String code, {String? printerName}) async {
+    final response = await _send(() => _client.post(
+          _uri('/api/batches/${Uri.encodeComponent(code)}/approve'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode(printerName == null || printerName == 'default' ? const {} : {'printer_name': printerName}),
+        ));
+    return (_json(response)['approved'] as List? ?? const []).length;
+  }
+
+  /// Reject every waiting file of a customer request with one reason.
+  Future<void> rejectBatch(String code, String reason) async {
+    await _send(() => _client.post(
+          _uri('/api/batches/${Uri.encodeComponent(code)}/reject'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'reason': reason}),
+        ));
+  }
+
   /// Change print settings of a pending request. Keys: copies, page_range,
   /// color_mode, paper_size, duplex, printer_name, owner_message.
   Future<PrintJob> edit(int id, Map<String, dynamic> changes) async {
@@ -150,6 +195,10 @@ class PrintApi {
         ));
     return PrintJob.fromJson(_json(response));
   }
+
+  /// Prints checked (or a failed job printed by hand): the job becomes done and
+  /// the customer sees it is ready for delivery.
+  Future<PrintJob> complete(int id) => _postJob('/api/jobs/$id/complete');
 
   /// Stack reloaded: print side 2.
   Future<PrintJob> flipReady(int id) => _postJob('/api/jobs/$id/flip/ready');
@@ -179,9 +228,14 @@ class PrintApi {
     await _send(() => _client.delete(_uri('/api/jobs/$id'), headers: _headers));
   }
 
-  Future<Uint8List> preview(int id) async {
+  /// The staged PDF. With [asPrinted], page range and pages-per-sheet are
+  /// applied so each PDF page is one printed side.
+  Future<Uint8List> preview(int id, {bool asPrinted = false}) async {
     final response = await _send(
-      () => _client.get(_uri('/api/jobs/$id/preview'), headers: {..._headers, 'Accept': 'application/pdf'}),
+      () => _client.get(
+        _uri('/api/jobs/$id/preview', asPrinted ? {'as_printed': 'true'} : null),
+        headers: {..._headers, 'Accept': 'application/pdf'},
+      ),
       timeout: _previewTimeout,
     );
     return response.bodyBytes;
